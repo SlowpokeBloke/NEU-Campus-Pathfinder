@@ -132,13 +132,13 @@ def path_edges(G, path, cost_fn):
     return [(u, v, min(G[u][v], key=lambda k: cost_fn(u, v, k, G[u][v][k])))
             for u, v in zip(path[:-1], path[1:])]
 
-# D* Lite search algorithm (Koenig & Likhachev, 2002)
-#implemented by mCoca
+# D* Lite
+# implemented by Meghana
 #
 # D* Lite searches backward from the goal, so g(s) is the cost-to-goal of s and the path is read forward from the start by always stepping to the neighbor with the smallest c(s, s') + g(s').
-#  When edge costs change (a path closes, a door locks) only the affected vertices are repaired instead of searching again.
+# When edge costs change (a path closes, a door locks) only the affected vertices are repaired instead of searching again.
 #
-# Difference from astar(): the heuristic takes two nodes, heuristic(a, b) = estimate of the distance between a and b (evaluated from the current start to each vertex). Use euclidean_pair() / haversine_pair() below.
+# Difference from astar(): heuristic takes two nodes, heuristic(a, b) = estimate of the distance between a and b (evaluated from the current start to each vertex).
 
 class DStarLite:
     def __init__(self, start, goal, neighbors, heuristic, predecessors=None):

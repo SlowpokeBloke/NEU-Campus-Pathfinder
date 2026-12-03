@@ -44,6 +44,16 @@ python visualize_graph.py
 Writes a PNG with each path type in its own colour, and an interactive HTML
 map.
 
+**Interactive campus route finder.**
+
+```
+python web_app.py
+```
+
+Builds and opens the campus map. Shift-click a path to close or reopen it;
+D* Lite repairs the current route using the changed paths rather than searching
+the whole map again.
+
 **Husky Card demo.**
 
 ```
@@ -56,7 +66,7 @@ day. Card numbers are stored as hashes.
 ## Files
 
 - `pull_campus_graph.py` — downloads campus and labels every path.
-- `algorithms.py` — the search itself: A\*, weighted A\*, BFS.
+- `algorithms.py` — the search itself: A\*, weighted A\*, BFS, and D\* Lite.
 - `profiles.py` — what each kind of traveller cares about, and closed paths.
 - `campus_search.py` — runs the searches and reports the results.
 - `visualize_graph.py` — draws the maps.

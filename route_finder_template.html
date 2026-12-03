@@ -231,10 +231,10 @@ if (!DATA) {
   document.body.innerHTML = `<div style="max-width:560px;margin:15vh auto;padding:0 24px;font-family:inherit">
     <h1 style="font-size:24px">This is the page template</h1>
     <p>It has no map data yet. In the project folder, run:</p>
-    <pre style="background:var(--panel);padding:12px;border:1px solid var(--line)">python3 make_web_app.py</pre>
+    <pre style="background:var(--panel);padding:12px;border:1px solid var(--line)">python web_app.py</pre>
     <p>That builds and opens <b>data/processed/route_finder.html</b>, the page to use.</p></div>`;
   document.body.style.display = "block";
-  throw new Error("Opened the template. Run make_web_app.py and open data/processed/route_finder.html.");
+  throw new Error("Opened the template. Run web_app.py and open data/processed/route_finder.html.");
 }
 // CORE START  (JavaScript copy of algorithms.py: change both when you change the search)
 
@@ -350,12 +350,13 @@ function bfs(start, goal, neighbors) {
   return { found: false, path: [], cost: Infinity, explored, ms: performance.now() - t0 };
 }
 
-// D* Lite (Koenig & Likhachev): searches backward from the goal and repairs the route when edge costs change. heuristic(a, b) estimates the distance between two places.
+// D* Lite
 // Same logic as DStarLite in algorithms.py.
 class DStarLite {
-  constructor(start, goal, neighbors, heuristic) {
+  constructor(start, goal, neighbors, heuristic, predecessors = neighbors) {
     this.start = start; this.goal = goal; this.last = start;
     this.nb = neighbors;               // may be swapped before replan(): must read CURRENT costs
+    this.pred = predecessors;
     this.h = heuristic;
     this.km = 0;
     this.g = new Map(); this.rhs = new Map([[goal, 0]]);
@@ -403,10 +404,10 @@ class DStarLite {
       if (!this.seen.has(u)) { this.seen.add(u); this.explored.push(u); }
       if (this.G(u) > this.R(u)) {     // if g is overconsistent: lower g
         this.g.set(u, this.R(u));
-        for (const [s] of this.nb(u)) this.updateVertex(s);
+        for (const [s] of this.pred(u)) this.updateVertex(s);
       } else {                         // if g is underconsistent: raise to infinity
         this.g.set(u, Infinity);
-        for (const [s] of this.nb(u)) this.updateVertex(s);
+        for (const [s] of this.pred(u)) this.updateVertex(s);
         this.updateVertex(u);
       }
     }
@@ -489,10 +490,20 @@ function makeNeighbors(graph, costOf) {
 
 // planner: a kept-alive DStarLite for this start/goal/costs, or null to build a new one.
 // changed: endpoints of edges whose cost changed since the planner last ran.
-function runAll(start, goal, neighbors, heuristic, heuristic2, planner = null, changed = []) {
+function runAll(start, goal, neighbors, predecessors, heuristic, heuristic2, planner = null, changed = []) {
   let dstar;
-  if (planner) { planner.nb = neighbors; dstar = planner.replan(changed); }
-  else { planner = new DStarLite(start, goal, n => planner.nb(n), heuristic2); planner.nb = neighbors; dstar = planner.solve(); }
+  if (planner) {
+    planner.nb = neighbors;
+    planner.pred = predecessors;
+    if (changed.length) dstar = planner.replan(changed);
+    else {
+      const t0 = performance.now();
+      dstar = planner.result(t0, false);
+    }
+  } else {
+    planner = new DStarLite(start, goal, neighbors, heuristic2, predecessors);
+    dstar = planner.solve();
+  }
   return {
     results: {
       "A*": astar(start, goal, neighbors, heuristic),
@@ -571,7 +582,9 @@ function entrancesOf(name) {
 // to G (any goal entrance). h = straight line to the nearest goal entrance.
 function withEntrances(startIds, goalIds, neighbors) {
   const goals = new Set(goalIds);
+  const starts = new Set(startIds);
   const goalPts = goalIds.map(id => graph.nodes.get(id));
+  const startPts = startIds.map(id => graph.nodes.get(id));
   const cache = new Map();
   const heuristic = id => {
     if (id === G) return 0;
@@ -588,7 +601,36 @@ function withEntrances(startIds, goalIds, neighbors) {
     if (goals.has(id)) m.set(G, 0);
     return m;
   };
-  return { nb, heuristic };
+  const pred = id => {
+    if (id === S) return new Map();
+    if (id === G) return new Map(goalIds.map(g => [g, 0]));
+    const m = new Map(neighbors(id));
+    if (starts.has(id)) m.set(S, 0);
+    return m;
+  };
+  const heuristic2 = (a, b) => {
+    if (a === b) return 0;
+    if ((a === S && b === G) || (a === G && b === S))
+      return Math.min(...startPts.flatMap(p => goalPts.map(q => haversine(p, q))));
+    if (a === S) {
+      const n = graph.nodes.get(b);
+      return Math.min(...startPts.map(p => haversine(p, n)));
+    }
+    if (b === S) {
+      const n = graph.nodes.get(a);
+      return Math.min(...startPts.map(p => haversine(n, p)));
+    }
+    if (a === G) {
+      const n = graph.nodes.get(b);
+      return Math.min(...goalPts.map(p => haversine(n, p)));
+    }
+    if (b === G) {
+      const n = graph.nodes.get(a);
+      return Math.min(...goalPts.map(p => haversine(n, p)));
+    }
+    return haversine(graph.nodes.get(a), graph.nodes.get(b));
+  };
+  return { nb, pred, heuristic, heuristic2 };
 }
 
 // Removes the virtual nodes from a search result
@@ -692,8 +734,24 @@ function findRoute() {
   if (shelteredOnly())
     note += ` ${cond}: only tunnels, covered walkways and indoor paths are used.`;
   const neighbors = makeNeighbors(graph, costFn(profile, info.locked));
-  const { nb, heuristic } = withEntrances(startIds, goalIds, neighbors);
-  results = runAll(S, G, nb, heuristic);
+  const { nb, pred, heuristic, heuristic2 } = withEntrances(startIds, goalIds, neighbors);
+  const key = JSON.stringify([from, to, profile, info.on, shelteredOnly()]);
+  const canReuse = planner && plannerKey === key;
+  const changed = [];
+  if (canReuse) {
+    for (const seg of new Set([...plannerClosed, ...closed])) {
+      if (plannerClosed.has(seg) !== closed.has(seg)) {
+        const ends = graph.segEnds.get(seg);
+        if (ends) changed.push(...ends);
+      }
+    }
+  }
+  const run = runAll(S, G, nb, pred, heuristic, heuristic2,
+                    canReuse ? planner : null, [...new Set(changed)]);
+  results = run.results;
+  planner = run.planner;
+  plannerKey = key;
+  plannerClosed = new Set(closed);
   for (const r of Object.values(results)) stripVirtual(r);
   showCardTip(startIds, goalIds, profile, results["A*"], info);
     if (!results["A*"].found) {
