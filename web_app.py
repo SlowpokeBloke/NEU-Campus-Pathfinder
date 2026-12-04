@@ -7,6 +7,7 @@
 import json
 import math
 import os
+import sys
 import webbrowser
 from pathlib import Path
 import networkx as nx
@@ -152,6 +153,9 @@ def campus_data():
             "source": source}
 
 def main():
+    demo = "--demo" in sys.argv[1:]   # python web_app.py --demo shows the algorithm details
+    if demo:
+        print("Demo mode: the page will show the algorithm comparison and heuristic chart")
     weather = wd.get_weather()
     if weather:
         print("Weather:", weather["condition"])
@@ -163,7 +167,7 @@ def main():
                    for p in campus["places"]]
     page_campus = {k: v for k, v in campus.items() if k != "source"}
     page_campus["places"] = page_places
-    data = {"campus": page_campus, "weather": weather}
+    data = {"campus": page_campus, "weather": weather, "demo": demo}
     with open(TEMPLATE, encoding="utf-8") as f:
         page = f.read()
     if "/*DATA*/null" not in page:
