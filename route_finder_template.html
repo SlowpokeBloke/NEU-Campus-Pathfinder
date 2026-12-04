@@ -7,6 +7,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<script>
+  // the page always opens in dark mode
+  document.documentElement.dataset.theme = "dark";
+</script>
 <style>
   :root {
     --paper: #F4F4F4;
@@ -25,7 +29,7 @@
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --paper: #121212;
       --panel: #1C1C1C;
       --ink: #EDEDED;
@@ -40,6 +44,22 @@
       --stop: #4DD0C1;
       color-scheme: dark;
     }
+  }
+  /* same dark colors when the toggle is set to dark */
+  :root[data-theme="dark"] {
+    --paper: #121212;
+    --panel: #1C1C1C;
+    --ink: #EDEDED;
+    --muted: #A6A6A6;
+    --line: #333333;
+    --path: #555555;
+    --red: #E0384F;
+    --indoor: #B98AE8;
+    --stairs: #F0A65A;
+    --warn: #FF6B7D;
+    --ok: #66BB6A;
+    --stop: #4DD0C1;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -68,6 +88,12 @@
     border-bottom: 6px solid var(--red);
   }
   .logo { height: 44px; width: auto; max-width: 120px; object-fit: contain; flex: none; }
+  .theme {
+    flex: none; font: inherit; font-weight: 800; font-size: 13px; padding: 6px 10px; white-space: nowrap;
+    color: #FFFFFF; background: transparent; border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 4px; cursor: pointer;
+  }
+  .theme:hover { border-color: #FFFFFF; }
   .sign h1 { flex: 1; min-width: 0; }
   .sign h1 {
     margin: 0;
@@ -173,6 +199,7 @@
   <div class="sign">
         <img class="logo" src="neu-logo.png" alt="Northeastern University" onerror="this.remove()">
     <h1>NEU Campus Pathfinder</h1>
+    <button type="button" class="theme" id="theme"></button>
   </div>
 
   <section>
@@ -449,6 +476,7 @@ const placeByName = new Map(PLACES.map(p => [p.name, p]));
 const placeAtNode = new Map();
 for (const p of PLACES) if (!placeAtNode.has(p.node)) placeAtNode.set(p.node, p.name);
 let closed = new Set(), results = null, shown = null, clickTurn = "from", view = null;
+let lastRows = null;   // chart data, kept so the chart can be redrawn
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const listNames = names => names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 
@@ -683,7 +711,7 @@ function findRoute() {
   showTable(pick);
   $("advice").innerHTML = lines.map(l => `<li>${l}</li>`).join("");
   showTrace(rows);
-  drawChart(rows);
+  drawChart(lastRows = rows);
   $("results").hidden = false;
   draw(true);
 }
@@ -1036,6 +1064,30 @@ $("usecard").addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute(); else draw();
 }));
 window.addEventListener("resize", () => draw());
+
+// ---------- Light / dark mode ----------
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+function isDark() {
+  const t = document.documentElement.dataset.theme;
+  return t ? t === "dark" : darkQuery.matches;
+}
+function showThemeButton() {
+  const dark = isDark();
+  $("theme").textContent = dark ? "☀ Light" : "☾ Dark";
+  $("theme").setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+}
+function redrawColors() {
+  showThemeButton();
+  if (lastRows && !$("results").hidden) drawChart(lastRows);
+  draw();
+}
+$("theme").addEventListener("click", () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  redrawColors();
+});
+darkQuery.addEventListener("change", redrawColors);
+showThemeButton();
 
 setStatus(PLACES.length
   ? `Showing ${PLACES.length} Northeastern buildings and ${MAP.edges.length} paths around them.`
