@@ -21,6 +21,7 @@
     --stairs: #D9822B; 
     --warn: #C8102E; 
     --ok: #2E7D32;
+    --stop: #00897B;   /* stop on the way */
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -36,6 +37,7 @@
       --stairs: #F0A65A; 
       --warn: #FF6B7D; 
       --ok: #66BB6A;
+      --stop: #4DD0C1;
       color-scheme: dark;
     }
   }
@@ -89,6 +91,7 @@
     background: var(--indoor); color: var(--panel); border: 0; border-radius: 4px; cursor: pointer;
   }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+<<<<<<< Updated upstream
   .weather {
     margin: 18px 0 0; padding: 12px 14px; background: var(--paper);
     border: 1px solid var(--line); border-radius: 6px;
@@ -108,6 +111,19 @@
   .eta-time { font-size: 30px; font-weight: 800; line-height: 1; grid-row: span 2; }
   .eta-dist { font-weight: 600; }
   .eta-sub { color: var(--muted); font-size: 13px; }
+=======
+  .addstop {
+    width: 100%; margin-top: 12px; padding: 9px 12px; font: inherit; font-weight: 800; font-size: 14px;
+    color: var(--ink); background: transparent; border: 2px dashed var(--line); border-radius: 4px; cursor: pointer;
+  }
+  .addstop:hover { border-color: var(--stop); color: var(--stop); }
+  .stoprow { display: flex; gap: 8px; }
+  .stoprow select { flex: 1; border-left: 4px solid var(--stop); }
+  .stoprow button {
+    font: inherit; font-weight: 800; font-size: 13px; padding: 0 12px; border-radius: 4px; cursor: pointer;
+    background: transparent; color: var(--ink); border: 2px solid var(--line);
+  }
+>>>>>>> Stashed changes
   .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
   .actions { display: flex; gap: 10px; margin-top: 16px; }
   .primary, .secondary {
@@ -148,6 +164,7 @@
                      vector-effect: non-scaling-stroke; }
   #map .route { stroke: var(--red); fill: none; stroke-linecap: round; stroke-linejoin: round;
                 vector-effect: non-scaling-stroke; }
+  #map .route.leg1 { stroke: var(--stop); }   /* from -> stop */
   #map .place { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--paper);
                 stroke-linejoin: round; pointer-events: none; }
   #map .link { stroke: var(--muted); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
@@ -188,6 +205,15 @@
       <div>
         <label for="to">To</label>
         <select id="to"></select>
+      </div>
+    </div>
+
+    <button type="button" class="addstop" id="addstop">+ Add a stop</button>
+    <div id="stop-row" hidden>
+      <label for="stop">Stop on the way</label>
+      <div class="stoprow">
+        <select id="stop"></select>
+        <button type="button" id="removestop" aria-label="Remove the stop">Remove</button>
       </div>
     </div>
 
@@ -538,6 +564,47 @@ function stripVirtual(r) {
   return r;
 }
 
+// ---------- Stop on the way ----------
+// Search From -> Stop, then Stop -> To, and join the two
+let stopAt = -1;   // where the stop is in the A* path (-1 = no stop)
+
+const ALGORITHMS = {
+  "A*": (s, g, nb, h) => astar(s, g, nb, h),
+  "Weighted A* (w=1.5)": (s, g, nb, h) => weightedAstar(s, g, nb, h),
+  "Dijkstra (no heuristic)": (s, g, nb) => astar(s, g, nb, () => 0),
+  "BFS (fewest steps)": (s, g, nb) => bfs(s, g, nb),
+};
+
+function runWithStop(startIds, stopIds, goalIds, neighbors) {
+  const leg1 = withEntrances(startIds, stopIds, neighbors);
+  const first = runAll(S, G, leg1.nb, leg1.heuristic);
+  const out = {};
+  for (const [name, r1] of Object.entries(first)) {
+    stripVirtual(r1);
+    if (!r1.found) { out[name] = r1; continue; }        // can't reach the stop
+    const arrived = r1.path[r1.path.length - 1];
+    const leg2 = withEntrances([arrived], goalIds, neighbors);
+    const r2 = stripVirtual(ALGORITHMS[name](S, G, leg2.nb, leg2.heuristic));
+    out[name] = {
+      found: r2.found,
+      path: r2.found ? r1.path.concat(r2.path.slice(1)) : [],   // stop is in both legs, keep it once
+      cost: r2.found ? r1.cost + r2.cost : Infinity,
+      explored: r1.explored.concat(r2.explored),
+      ms: r1.ms + r2.ms,
+      stopAt: r1.path.length - 1,
+    };
+  }
+  return out;
+}
+
+// h for the trace table do aim at the stop first and then at the goal
+function stopHeuristic(startIds, stopIds, goalIds, neighbors, at) {
+  const toStop = withEntrances(startIds, stopIds, neighbors).heuristic;
+  const toGoal = withEntrances(stopIds, goalIds, neighbors).heuristic;
+  const stopToGoal = Math.min(...stopIds.map(toGoal));
+  return (id, i) => i < at ? toStop(id) + stopToGoal : toGoal(id);
+}
+
 {
   const w = DATA.weather, cond = weatherCondition();
   const icons = { Rain: "🌧️", Snow: "❄️" };
@@ -597,6 +664,9 @@ function showEta(r) {
     sorted.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
   $("from").innerHTML = options;
   $("to").innerHTML = options;
+  // same buildings, but the first choice is no stop
+  $("stop").innerHTML = `<option value="">No stop</option>` +
+    sorted.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
 }
 
 function setStatus(text, error = false) {
@@ -663,6 +733,11 @@ function findRoute() {
     setStatus("Choose two different buildings.", true);
     return;
   }
+  const stop = $("stop").value;
+  if (stop && (stop === from || stop === to)) {
+    setStatus("Choose a stop that is different from From and To.", true);
+    return;
+  }
   const profile = $("profile").value;
   const info = cardInfo();
 
@@ -670,6 +745,7 @@ function findRoute() {
   if (info.note) note += " " + info.note;
   const cond = weatherCondition();
   if (shelteredOnly())
+<<<<<<< Updated upstream
     note += BAD_WEATHER
       ? ` ${cond}: only tunnels, covered walkways and indoor paths are used.`
       : " Only tunnels, covered walkways and indoor paths are used.";
@@ -700,6 +776,31 @@ function findRoute() {
       ? `No covered route from ${from} to ${to}. ${fix} ${note}`
       : `No route from ${from} to ${to}: every way is blocked. ${note}`, true);
     $("results").hidden = true; shown = null; showEta(null); draw();
+=======
+    note += ` ${cond}: only tunnels, covered walkways and indoor paths are used.`;
+  if (stop) note += ` Stop: ${stop}.`;
+  const neighbors = makeNeighbors(graph, costFn(profile, info.locked));
+  let heuristic;
+  if (stop) {
+    const stopIds = entrancesOf(stop);
+    results = runWithStop(startIds, stopIds, goalIds, neighbors);
+    stopAt = results["A*"].found ? results["A*"].stopAt : -1;
+    heuristic = stopHeuristic(startIds, stopIds, goalIds, neighbors, stopAt);
+  } else {
+    const w = withEntrances(startIds, goalIds, neighbors);
+    heuristic = w.heuristic;
+    results = runAll(S, G, w.nb, heuristic);
+    for (const r of Object.values(results)) stripVirtual(r);
+    stopAt = -1;
+  }
+  // the card tip compares direct routes, so skip it when there is a stop
+  if (!stop) showCardTip(startIds, goalIds, profile, results["A*"], info);
+    if (!results["A*"].found) {
+    setStatus(shelteredOnly()
+      ? `No covered route from ${from} to ${to}${stop ? " via " + stop : ""}. There is no way to get there using only tunnels and covered paths. ${note}`
+      : `No route from ${from} to ${to}${stop ? " via " + stop : ""}: every way is blocked. ${note}`, true);
+    $("results").hidden = true; shown = null; draw();
+>>>>>>> Stashed changes
     return;
   }
   setStatus(note);
@@ -725,7 +826,7 @@ function traceRoute(path, neighbors, heuristic) {
   const total = steps.reduce((a, b) => a + b, 0);
   return path.map((node, i) => {
     if (i > 0) g += steps[i - 1];
-    return { node, g, h: heuristic(node), left: total - g };
+    return { node, g, h: heuristic(node, i), left: total - g };
   });
 }
 
@@ -784,6 +885,7 @@ function showTable(pick) {
 function labelOf(id, i, last) {
   if (i === 0) return $("from").value;
   if (i === last) return $("to").value;
+  if (i === stopAt) return $("stop").value;
   return placeAtNode.get(id) || graph.nodes.get(id).label || "Walkway";
 }
 
@@ -902,6 +1004,7 @@ function draw(animate = false) {
       });
     }
     if (r.found) {
+<<<<<<< Updated upstream
       const d = r.path.map((id, i) => { const p = graph.nodes.get(id); return `${i ? "L" : "M"}${p.x},${-p.y}`; }).join("");
       // Dashed link from each building to the entrance the route uses
       if (r.ends && r.path.length) {
@@ -911,6 +1014,16 @@ function draw(animate = false) {
         if (pb) el("line", { x1: b.x, y1: -b.y, x2: pb.x, y2: -pb.y, class: "route-link" }, svg);
       }
       const route = el("path", { d, class: "route", "stroke-width": 5 }, svg);
+=======
+      // split the route at the stop so the first part gets the stop color      const cut = r.stopAt >= 0 ? r.stopAt : -1;
+      const parts = cut >= 0
+        ? [[r.path.slice(0, cut + 1), "route leg1"], [r.path.slice(cut), "route"]]
+        : [[r.path, "route"]];
+      for (const [ids, cls] of parts) {
+      if (ids.length < 2) continue;
+      const d = ids.map((id, i) => { const p = graph.nodes.get(id); return `${i ? "L" : "M"}${p.x},${-p.y}`; }).join("");
+      const route = el("path", { d, class: cls, "stroke-width": 5 }, svg);
+>>>>>>> Stashed changes
       if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const len = route.getTotalLength() / px + 2;
         route.style.strokeDasharray = `${len} ${len}`;
@@ -924,13 +1037,19 @@ function draw(animate = false) {
           route.style.transition = "";
         }, { once: true });
       }
+      }
     }
   }
 
+<<<<<<< Updated upstream
   // Draw building markers, junction links, and non-overlapping labels.
+=======
+  // Draw each building with its name (names that would overlap are skipped)
+>>>>>>> Stashed changes
   const sel = new Map();
   if ($("from").value) sel.set($("from").value, "var(--ink)");
   if ($("to").value) sel.set($("to").value, "var(--red)");
+  if ($("stop").value) sel.set($("stop").value, "var(--stop)");
   for (const p of PLACES) {
     const n = graph.nodes.get(p.node);
     if (Math.hypot(n.x - p.x, -n.y + p.y) > 5 * px)
@@ -959,8 +1078,16 @@ function draw(animate = false) {
   $("maplegend").innerHTML =
     `<span style="--c: var(--stairs)">Stairs</span><span style="--c: #2F6FB0">Covered</span>` +
     (cardOn ? `<span style="--c: var(--indoor)">Needs Husky Card</span>` : "") +
+<<<<<<< Updated upstream
     `<span style="--c: var(--ink)">Closed (X)</span><span style="--c: var(--red)">Route</span>` +
     (DEMO ? `<span style="--c: linear-gradient(90deg, rgb(48,18,120), rgb(240,220,40))">Places checked, dark first</span>` : "");
+=======
+    `<span style="--c: var(--ink)">Closed (X)</span>` +
+    ($("stop").value
+      ? `<span style="--c: var(--stop)">Route to stop</span><span style="--c: var(--red)">Stop to goal</span>`
+      : `<span style="--c: var(--red)">Route</span>`) +
+    `<span style="--c: linear-gradient(90deg, rgb(48,18,120), rgb(240,220,40))">Places checked, dark first</span>`;
+>>>>>>> Stashed changes
 }
 
 function toMap(evt) {
@@ -1036,6 +1163,12 @@ svg.addEventListener("pointerup", e => {
   }
   const name = nearestPlace(p, 14 * px);
   if (!name) return;
+  if (pickStop) {                  // this adds a stop
+    $("stop").value = name;
+    pickStop = false;
+    if ($("from").value && $("to").value) findRoute(); else draw();
+    return;
+  }
   $(clickTurn).value = name;
   clickTurn = clickTurn === "from" ? "to" : "from";
   if ($("from").value && $("to").value && clickTurn === "from") findRoute();
@@ -1060,6 +1193,25 @@ svg.addEventListener("wheel", e => {
   if (!zoomFrame) zoomFrame = requestAnimationFrame(() => { zoomFrame = null; draw(); });
 }, { passive: false });
 
+// ---------- Stop button ----------
+let pickStop = false;   // waiting for the user to pick a stop
+$("addstop").addEventListener("click", () => {
+  $("addstop").hidden = true;
+  $("stop-row").hidden = false;
+  pickStop = true;
+  setStatus("Pick a stop from the list, or click a building on the map.");
+  $("stop").focus();
+});
+$("removestop").addEventListener("click", () => {
+  $("stop").value = "";
+  $("stop-row").hidden = true;
+  $("addstop").hidden = false;
+  pickStop = false;
+  if ($("from").value && $("to").value) findRoute(); else draw();
+  $("addstop").focus();
+});
+$("stop").addEventListener("change", () => { pickStop = false; });
+
 $("go").addEventListener("click", findRoute);
 $("clear").addEventListener("click", () => { closed.clear(); results ? findRoute() : draw(); });
 $("usecard").addEventListener("change", () => {
@@ -1067,8 +1219,13 @@ $("usecard").addEventListener("change", () => {
 });
 $("profile").addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute();
+<<<<<<< Updated upstream
 });
 ["from", "to"].forEach(id => $(id).addEventListener("change", () => {
+=======
+}));
+["from", "to", "stop"].forEach(id => $(id).addEventListener("change", () => {
+>>>>>>> Stashed changes
   if ($("from").value && $("to").value) findRoute(); else draw();
 }));
 window.addEventListener("resize", () => draw());
