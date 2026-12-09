@@ -47,7 +47,7 @@ def edge_category(d):
 
 
 def edge_lonlat(G, u, v, d):
-    """Points along an edge."""
+    #Points along an edge
     geom = d.get("geometry")
     if geom is not None:
         return list(geom.coords)
@@ -55,7 +55,7 @@ def edge_lonlat(G, u, v, d):
 
 
 def physical_segments(G):
-    """Each path once, skipping the reverse direction."""
+    #Each path once, skipping the reverse direction.
     seen = set()
     for u, v, k, d in G.edges(keys=True, data=True):
         sid = d.get("segment_id", f"{min(u, v)}_{max(u, v)}_{k}")
@@ -66,7 +66,7 @@ def physical_segments(G):
 
 
 def route_edges(G, route):
-    """Edges used by a route."""
+    # Edges used by a route.
     out = []
     for u, v in zip(route[:-1], route[1:]):
         options = G.get_edge_data(u, v)
@@ -100,7 +100,7 @@ def _draw_network(ax, G, color_by_category=True, base_color="#D0D0D0", width=1.0
 # Static network plot
 
 def plot_static(G, out_path=os.path.join(OUT_DIR, "network_by_type.png"), title=None):
-    """Save a PNG of the graph with each edge colored by type."""
+    # Save a PNG of the graph with each edge colored by type.
     fig, ax = plt.subplots(figsize=(10, 10))
     _draw_network(ax, G)
     _setup_axes(ax, G)
@@ -119,11 +119,7 @@ def plot_static(G, out_path=os.path.join(OUT_DIR, "network_by_type.png"), title=
 
 def plot_search_comparison(G, results, out_path=os.path.join(OUT_DIR, "search_comparison.png"),
                            title=None, highlight=("Stairs",)):
-    """Plot one or more search results side by side.
-
-    results maps a name to a result from astar(), for example
-    {"A* step-free": res}. Each result can also have "edges" and "blocked".
-    """
+    #Plot one or more search results side by side.
     n = len(results)
     cols = n if n <= 3 else (2 if n == 4 else 3)
     rows = math.ceil(n / cols)
@@ -195,7 +191,7 @@ TOOLTIP_FIELDS = ["segment_id", "name", "highway", "length_m", "crossing_type",
 
 
 def interactive_map(G, out_path=os.path.join(OUT_DIR, "campus_map.html"), routes=None):
-    """Save an HTML map of the graph. routes is optional: {"name": path}."""
+    # Save an HTML map of the graph. routes is optional: {"name": path}.
     import folium
 
     lat = sum(d["y"] for _, d in G.nodes(data=True)) / G.number_of_nodes()
@@ -239,7 +235,7 @@ def interactive_map(G, out_path=os.path.join(OUT_DIR, "campus_map.html"), routes
 # Route finder
 
 def build_husky_graph():
-    """The Husky Card demo map as a networkx graph, so it can be drawn."""
+    # The Husky Card demo map as a networkx graph, so it can be drawn.
     import networkx as nx
     import husky_card_demo as hc
 
@@ -256,7 +252,7 @@ def build_husky_graph():
 
 
 def setup_husky(args):
-    """Graph, search inputs and a description for the Husky Card map."""
+    #Graph, search inputs and description for the Husky Card map.
     import husky_card_demo as hc
     from algorithms import euclidean
 
@@ -279,7 +275,7 @@ def setup_husky(args):
 
 
 def setup_campus(args):
-    """Graph, search inputs and a description for the campus graph."""
+    #Graph, search inputs and description for the campus graph.
     from algorithms import haversine, networkx_neighbors
     from profiles import make_cost_fn
 
@@ -305,7 +301,7 @@ def setup_campus(args):
 
 
 def pick_place(label, given, places):
-    """Match a typed place name (case-insensitive, start of the name is enough)."""
+    # Match a typed place name (case-insensitive)
     text = given
     while True:
         if text is None:
@@ -320,7 +316,7 @@ def pick_place(label, given, places):
 
 
 def pick_node(label, given, G, default):
-    """Read a node ID and check it exists in the graph."""
+    # Read a node ID and check it exists in the graph.
     text = given
     while True:
         if text is None:
@@ -338,7 +334,7 @@ def pick_node(label, given, G, default):
 
 
 def run_algorithms(start, goal, neighbors, heuristic):
-    """Run every algorithm on the same start, goal and costs."""
+    # Run every algorithm on the same start, goal and costs.
     from algorithms import astar, bfs, weighted_astar
 
     return {
@@ -350,7 +346,7 @@ def run_algorithms(start, goal, neighbors, heuristic):
 
 
 def trace_route(path, neighbors, heuristic):
-    """Walk along a route and record g, h and the true remaining cost at each step."""
+    # Walk along a route and record g, h and true remaining cost at each step.
     g, rows = 0.0, []
     total = sum(dict(neighbors(u))[v] for u, v in zip(path[:-1], path[1:]))
     for i, node in enumerate(path):
@@ -370,7 +366,7 @@ def print_trace(rows, w=1.5):
 
 
 def recommend(results, rows):
-    """Pick the algorithm to use and explain why, focusing on the heuristic."""
+    # Pick the algorithm to use and explain why, focusing on the heuristic.
     found = {n: r for n, r in results.items() if r["found"]}
     if not found:
         return None, ["No algorithm found a route: every way to the goal is blocked."]
@@ -415,7 +411,7 @@ def recommend(results, rows):
 
 
 def plot_heuristic_trace(rows, out_path, w=1.5, title=None):
-    """Line chart of h(n), w*h(n) and the true remaining cost along the route."""
+    # Line chart of h(n), w*h(n) and true remaining cost along the route.
     steps = range(len(rows))
     true_left = [r["remaining"] for r in rows]
     h = [r["h"] for r in rows]
@@ -438,7 +434,7 @@ def plot_heuristic_trace(rows, out_path, w=1.5, title=None):
 
 
 def route_finder(args):
-    """Ask for a start and goal, run every algorithm, trace the route and compare."""
+    # Ask for a start and goal, run every algorithm, trace the route and compare.
     map_name = args.map or (input("Map, husky or campus [husky]: ").strip() or "husky")
     s = setup_husky(args) if map_name == "husky" else setup_campus(args)
     G, start, goal = s["G"], s["start"], s["goal"]
