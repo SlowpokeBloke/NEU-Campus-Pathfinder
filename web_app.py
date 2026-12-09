@@ -1,7 +1,7 @@
 #web_app.py
 
 #Builds route_finder.html: a web page where you pick a start and goal building on the
-#Northeastern campus, and A*, Weighted A*, Dijkstra and BFS run in the browser 
+#Northeastern campus, and A*, Weighted A*, Dijkstra, BFS, and D* Lite run in the browser 
 #Run it again after pull_campus_graph.py so the page uses the real campus.
 
 import json

@@ -12,8 +12,6 @@ per user profile.
 pip install "osmnx>=2.0" networkx matplotlib folium
 ```
 
-Python 3.12
-
 ## Running it
 
 **Download map first.** Requires internet.
@@ -23,8 +21,7 @@ python pull_campus_graph.py
 ```
 
 Writes the network to `data/processed/`, along with QGIS-readable copies, a
-spreadsheet of every path for fieldwork notes, and a validation summary. Every
-other script reads that saved copy.
+spreadsheet of every path for fieldwork notes, and a validation summary.
 
 **Find routes.**
 
@@ -55,26 +52,16 @@ day. Card numbers are stored as hashes.
 
 ## Files
 
-- `pull_campus_graph.py` — downloads campus and labels every path.
-- `algorithms.py` — the search itself: A\*, weighted A\*, BFS.
-- `profiles.py` — what each kind of traveller cares about, and closed paths.
-- `campus_search.py` — runs the searches and reports the results.
-- `visualize_graph.py` — draws the maps.
-- `husky_card_demo.py` — the card access example.
-
-A **profile** sets what a path costs. `fastest` counts metres. `step_free`
-gives stairs infinite cost, so the search avoids them. A new profile is one
-function.
-
-A **closure** marks a path as shut, for all profiles or some, and the search
-routes around it.
-
-Costs must be length plus penalties, never less than length. A\* only
-guarantees the best route while that holds.
+- `pull_campus_graph.py` - downloads campus and labels every path.
+- `algorithms.py` - A\*, weighted A\*, BFS, D* Lite.
+- `profiles.py` - what each kind of traveller cares about, and closed paths.
+- `campus_search.py` - runs the searches and reports results.
+- `visualize_graph.py` - draws the maps.
+- `husky_card_demo.py` - the card access example.
+- `weather_demo.py` - fetches weather data from open meteo
+- `neu_buildings.py` - list of NEU buildings used by route finder
+- `web_app.py` - builds web app and runs in browser
 
 ## Reference papers
 
-In `Research Paper/` — the original A\* paper by Hart, Nilsson and Raphael,
-plus *D\* Lite* and *Lifelong Planning A\**. The latter two cover repairing a
-route when the map changes instead of starting over, the next step for closure
-handling.
+In `Research Paper/` — A\* paper by Hart, Nilsson and Raphael, *D\* Lite* by Koenig and Likhachev and *Lifelong Planning A\** by Koenig, Likhachev, and Furcy.
