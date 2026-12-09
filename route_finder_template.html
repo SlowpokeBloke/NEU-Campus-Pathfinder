@@ -277,8 +277,10 @@ class MinHeap {
   constructor() { this.a = []; }
   get size() { return this.a.length; }
   less(i, j) {
+    // Compare every field except the last (the node): [f, tie, node] or [k1, k2, tie, node]
     const x = this.a[i], y = this.a[j];
-    return x[0] < y[0] || (x[0] === y[0] && x[1] < y[1]);
+    for (let k = 0; k < x.length - 1; k++) if (x[k] !== y[k]) return x[k] < y[k];
+    return false;
   }
   push(item) {
     const a = this.a; a.push(item);
@@ -381,6 +383,106 @@ function bfs(start, goal, neighbors) {
   return { found: false, path: [], cost: Infinity, explored, ms: performance.now() - t0 };
 }
 
+// D* Lite
+// Same logic as DStarLite in algorithms.py.
+class DStarLite {
+  constructor(start, goal, neighbors, heuristic, predecessors = neighbors) {
+    this.start = start; this.goal = goal; this.last = start;
+    this.nb = neighbors;               // may be swapped before replan(): must read CURRENT costs
+    this.pred = predecessors;
+    this.h = heuristic;
+    this.km = 0;
+    this.g = new Map(); this.rhs = new Map([[goal, 0]]);
+    this.U = new MinHeap(); this.keyOf = new Map(); this.tie = 0;
+    this.expansions = 0; this.explored = []; this.seen = new Set();
+    this.insert(goal);
+  }
+  G(s) { return this.g.has(s) ? this.g.get(s) : Infinity; }
+  R(s) { return this.rhs.has(s) ? this.rhs.get(s) : Infinity; }
+  key(s) { const m = Math.min(this.G(s), this.R(s)); return [m + this.h(this.start, s) + this.km, m]; }
+  insert(u) {
+    const k = this.key(u);
+    this.keyOf.set(u, k);
+    this.U.push([k[0], k[1], this.tie++, u]);
+  }
+  top() {                              // smallest valid entry, skipping stale ones
+    while (this.U.size) {
+      const t = this.U.a[0], k = this.keyOf.get(t[3]);
+      if (k && k[0] === t[0] && k[1] === t[1]) return t;
+      this.U.pop();
+    }
+    return null;
+  }
+  updateVertex(u) {
+    if (u !== this.goal) {
+      let best = Infinity;
+      for (const [v, c] of this.nb(u)) if (c !== Infinity) best = Math.min(best, c + this.G(v));
+      this.rhs.set(u, best);
+    }
+    this.keyOf.delete(u);
+    if (this.G(u) !== this.R(u)) this.insert(u);
+  }
+  computeShortestPath() {
+    for (;;) {
+      const t = this.top();
+      if (!t) return;
+      const ks = this.key(this.start);
+      const kTop = [t[0], t[1]];
+      const less = kTop[0] < ks[0] || (kTop[0] === ks[0] && kTop[1] < ks[1]);
+      if (!less && this.R(this.start) === this.G(this.start)) return;
+      const u = t[3], kNew = this.key(u);
+      if (kTop[0] < kNew[0] || (kTop[0] === kNew[0] && kTop[1] < kNew[1])) { this.insert(u); continue; }
+      this.keyOf.delete(u);
+      this.expansions++;
+      if (!this.seen.has(u)) { this.seen.add(u); this.explored.push(u); }
+      if (this.G(u) > this.R(u)) {     // if g is overconsistent: lower g
+        this.g.set(u, this.R(u));
+        for (const [s] of this.pred(u)) this.updateVertex(s);
+      } else {                         // if g is underconsistent: raise to infinity
+        this.g.set(u, Infinity);
+        for (const [s] of this.pred(u)) this.updateVertex(s);
+        this.updateVertex(u);
+      }
+    }
+  }
+  path() {
+    if (this.G(this.start) === Infinity) return [];
+    const path = [this.start], seen = new Set(path);
+    let node = this.start;
+    while (node !== this.goal) {
+      let next = null, best = Infinity;
+      for (const [v, c] of this.nb(node)) if (c !== Infinity && c + this.G(v) < best) { best = c + this.G(v); next = v; }
+      if (next === null || seen.has(next)) return [];
+      seen.add(next); path.push(next); node = next;
+    }
+    return path;
+  }
+  result(t0, replanned) {
+    const path = this.path();
+    let cost = 0;
+    for (let i = 1; i < path.length; i++) cost += this.nb(path[i - 1]).get(path[i]);
+    return { found: path.length > 0, path, cost: path.length ? cost : Infinity,
+             explored: this.explored.slice(), ms: performance.now() - t0, replanned };
+  }
+  solve() {
+    const t0 = performance.now();
+    this.computeShortestPath();
+    return this.result(t0, false);
+  }
+  // changedNodes: both ends of every edge whose cost changed. Only those vertices are repaired.
+  replan(changedNodes, newStart = null) {
+    const t0 = performance.now();
+    this.explored = []; this.seen = new Set();   // report only the work done by this repair
+    if (newStart !== null && newStart !== this.start) {
+      this.km += this.h(this.last, newStart);
+      this.last = this.start = newStart;
+    }
+    for (const u of changedNodes) this.updateVertex(u);
+    this.computeShortestPath();
+    return this.result(t0, true);
+  }
+}
+
 // Heuristics
 
 const EARTH_RADIUS_M = 6371009;
@@ -401,7 +503,8 @@ function buildGraph(map) {
     adj.get(String(e.u)).push({ to: String(e.v), e });
     adj.get(String(e.v)).push({ to: String(e.u), e });
   }
-  return { nodes, adj };
+  const segEnds = new Map(map.edges.map(e => [e.seg, [String(e.u), String(e.v)]]));
+  return { nodes, adj, segEnds };
 }
 
 // Same idea as networkx_neighbors() in algorithms.py:
@@ -424,12 +527,38 @@ function edgeBetween(a, b) {
   return best;
 }
 
-function runAll(start, goal, neighbors, heuristic) {
+// The shortest path segment directly between two junctions
+function edgeBetween(a, b) {
+  let best = null;
+  for (const { to, e } of graph.adj.get(a))
+    if (to === b && (!best || e.len < best.len)) best = e;
+  return best;
+}
+
+
+function runAll(start, goal, neighbors, predecessors, heuristic, heuristic2, planner = null, changed = []) {
+  let dstar;
+  if (planner) {
+    planner.nb = neighbors;
+    planner.pred = predecessors;
+    if (changed.length) dstar = planner.replan(changed);
+    else {
+      const t0 = performance.now();
+      dstar = planner.result(t0, false);
+    }
+  } else {
+    planner = new DStarLite(start, goal, neighbors, heuristic2, predecessors);
+    dstar = planner.solve();
+  }
   return {
-    "A*": astar(start, goal, neighbors, heuristic),
-    "Weighted A* (w=1.5)": weightedAstar(start, goal, neighbors, heuristic),
-    "Dijkstra (no heuristic)": astar(start, goal, neighbors, () => 0),
-    "BFS (fewest steps)": bfs(start, goal, neighbors),
+    results: {
+      "A*": astar(start, goal, neighbors, heuristic),
+      "D* Lite": dstar,
+      "Weighted A* (w=1.5)": weightedAstar(start, goal, neighbors, heuristic),
+      "Dijkstra (no heuristic)": astar(start, goal, neighbors, () => 0),
+      "BFS (fewest steps)": bfs(start, goal, neighbors),
+    },
+    planner,
   };
 }
 // CORE END
@@ -474,6 +603,8 @@ const placeByName = new Map(PLACES.map(p => [p.name, p]));
 const placeAtNode = new Map();
 for (const p of PLACES) if (!placeAtNode.has(p.node)) placeAtNode.set(p.node, p.name);
 let closed = new Set(), results = null, shown = null, clickTurn = "from", view = null;
+// D* Lite is kept between searches so a closed path is repaired, not searched from scratch
+let planner = null, plannerKey = "", plannerClosed = new Set();
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const listNames = names => names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 
@@ -505,7 +636,9 @@ function entrancesOf(name) {
 // Connect virtual start and goal nodes using nearest-entrance distance.
 function withEntrances(startIds, goalIds, neighbors) {
   const goals = new Set(goalIds);
+  const starts = new Set(startIds);
   const goalPts = goalIds.map(id => graph.nodes.get(id));
+  const startPts = startIds.map(id => graph.nodes.get(id));
   const cache = new Map();
   const heuristic = id => {
     if (id === G) return 0;
@@ -528,7 +661,36 @@ function withEntrances(startIds, goalIds, neighbors) {
     if (goals.has(id)) m.set(G, linkCost(id, goalIds.place));
     return m;
   };
-  return { nb, heuristic };
+  const pred = id => {
+    if (id === S) return new Map();
+    if (id === G) return new Map(goalIds.map(g => [g, 0]));
+    const m = new Map(neighbors(id));
+    if (starts.has(id)) m.set(S, 0);
+    return m;
+  };
+  const heuristic2 = (a, b) => {
+    if (a === b) return 0;
+    if ((a === S && b === G) || (a === G && b === S))
+      return Math.min(...startPts.flatMap(p => goalPts.map(q => haversine(p, q))));
+    if (a === S) {
+      const n = graph.nodes.get(b);
+      return Math.min(...startPts.map(p => haversine(p, n)));
+    }
+    if (b === S) {
+      const n = graph.nodes.get(a);
+      return Math.min(...startPts.map(p => haversine(n, p)));
+    }
+    if (a === G) {
+      const n = graph.nodes.get(b);
+      return Math.min(...goalPts.map(p => haversine(n, p)));
+    }
+    if (b === G) {
+      const n = graph.nodes.get(a);
+      return Math.min(...goalPts.map(p => haversine(n, p)));
+    }
+    return haversine(graph.nodes.get(a), graph.nodes.get(b));
+  };
+  return { nb, pred, heuristic, heuristic2 };
 }
 
 // Removes the virtual nodes from a search result
@@ -686,8 +848,24 @@ function findRoute() {
     kept.place = ids.place;
     return kept;
   };
-  const { nb, heuristic } = withEntrances(usable(startIds), usable(goalIds), neighbors);
-  results = runAll(S, G, nb, heuristic);
+  const { nb, pred, heuristic, heuristic2 } = withEntrances(usable(startIds), usable(goalIds), neighbors);
+  const key = JSON.stringify([from, to, profile, info.on, shelteredOnly()]);
+  const canReuse = planner && plannerKey === key;
+  const changed = [];
+  if (canReuse) {
+    for (const seg of new Set([...plannerClosed, ...closed])) {
+      if (plannerClosed.has(seg) !== closed.has(seg)) {
+        const ends = graph.segEnds.get(seg);
+        if (ends) changed.push(...ends);
+      }
+    }
+  }
+  const run = runAll(S, G, nb, pred, heuristic, heuristic2,
+                    canReuse ? planner : null, [...new Set(changed)]);
+  results = run.results;
+  planner = run.planner;
+  plannerKey = key;
+  plannerClosed = new Set(closed);
   for (const r of Object.values(results)) {
     stripVirtual(r);
     r.ends = [placeByName.get(from), placeByName.get(to)];   // buildings, for drawing the walk to each entrance
@@ -734,7 +912,8 @@ function recommend(res, rows) {
   const best = Math.min(...found.map(([, r]) => r.cost));
   // "Just as good" = within 1% of the shortest route, and never stricter than 2 m
   const TOLERANCE_M = Math.max(2, best * 0.01);
-  const optimal = found.filter(([, r]) => r.cost <= best + TOLERANCE_M);
+  // D* Lite is left out of the pick: its count is a repair, not a search from scratch
+  const optimal = found.filter(([n, r]) => n !== "D* Lite" && r.cost <= best + TOLERANCE_M);
   optimal.sort((a, b) =>
     a[1].explored.length - b[1].explored.length ||   // 1. fewest places checked
     a[1].path.length - b[1].path.length ||           // 2. fewest steps (simpler route)
@@ -754,6 +933,12 @@ function recommend(res, rows) {
   const wa = res["Weighted A* (w=1.5)"], bf = res["BFS (fewest steps)"];
   if (wa.found && wa.cost > best + TOLERANCE_M)
     lines.push(`Weighted A* checked ${wa.explored.length} places but its route is ${(wa.cost - best).toFixed(0)} m longer.`);
+  const ds = res["D* Lite"];
+  if (ds.found) {
+    lines.push(ds.replanned
+      ? `D* Lite repaired its route after your change by re-checking only ${ds.explored.length} places; a fresh A* search checked ${a.explored.length}.`
+      : `D* Lite searched backward from the goal and checked ${ds.explored.length} places. Close a path (shift-click) and it will repair the route instead of searching again.`);
+  }
   if (bf.found && bf.cost > best + TOLERANCE_M)
     lines.push(`BFS ignores distance: its route is ${(bf.cost - best).toFixed(0)} m longer.`);
   const q = rows[0].left ? rows[0].h / rows[0].left : 1;
