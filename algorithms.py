@@ -14,7 +14,7 @@ import time
 # A* search
 #implemented by Ronit and Kunal
 def astar(start, goal, neighbors, heuristic, w=1.0):
-    """Find the cheapest path from start to goal using A*."""
+    # Find the cheapest path from start to goal using A*.
     t0 = time.perf_counter()
     g = {start: 0.0}       # cost from start to each node
     parent = {}            # used to rebuild the path
@@ -49,7 +49,7 @@ def astar(start, goal, neighbors, heuristic, w=1.0):
             "runtime_s": time.perf_counter() - t0}
 
 def weighted_astar(start, goal, neighbors, heuristic, w=1.5):
-    """Weighted A*: same as astar() but with a default weight of 1.5."""
+    # Weighted A*: same as astar() but with a default weight of 1.5.
     return astar(start, goal, neighbors, heuristic, w=w)
 
 #BFS.
@@ -92,13 +92,13 @@ EARTH_RADIUS_M = 6_371_009
 
 #implemented by Ronit and Kunal
 def euclidean(coords, goal):
-    """Straight-line distance to the goal. coords maps node -> (x, y)."""
+    # Straight-line distance to the goal. coords maps node -> (x, y).
     gx, gy = coords[goal]
     return lambda n: math.hypot(gx - coords[n][0], gy - coords[n][1])
 
 #implemented by Ronit and Kunal
 def haversine(G, goal):
-    """Distance to the goal, for OSMnx graphs."""
+    # Distance to the goal, for OSMnx graphs.
     lat2, lon2 = math.radians(G.nodes[goal]["y"]), G.nodes[goal]["x"]
     cache = {}
  
@@ -116,7 +116,7 @@ def haversine(G, goal):
 # Helpers for networkx graphs
 
 def networkx_neighbors(G, cost_fn):
-    """Return a neighbors function for a networkx graph."""
+    # Return a neighbors function for a networkx graph.
     def neighbors(n):
         best = {}
         for _, v, k, d in G.out_edges(n, keys=True, data=True):
@@ -128,30 +128,22 @@ def networkx_neighbors(G, cost_fn):
 
 
 def path_edges(G, path, cost_fn):
-    """Return the edges (u, v, key) used by a path."""
+    # Return the edges (u, v, key) used by a path.
     return [(u, v, min(G[u][v], key=lambda k: cost_fn(u, v, k, G[u][v][k])))
             for u, v in zip(path[:-1], path[1:])]
 
 # D* Lite
 # implemented by Meghana
-#
-# D* Lite searches backward from the goal, so g(s) is the cost-to-goal of s and the path is read forward from the start by always stepping to the neighbor with the smallest c(s, s') + g(s').
-# When edge costs change (a path closes, a door locks) only the affected vertices are repaired instead of searching again.
-#
-# Difference from astar(): heuristic takes two nodes, heuristic(a, b) = estimate of the distance between a and b (evaluated from the current start to each vertex).
-
 class DStarLite:
     def __init__(self, start, goal, neighbors, heuristic, predecessors=None):
-        """neighbors(n) -> (next, cost) pairs, and must read the CURRENT costs.
-        predecessors(n) -> (prev, cost of prev->n) pairs; if omitted the graph is
-        assumed symmetric (true for the campus and Husky maps)."""
+        # neighbors(n) -> (next, cost) pairs. predecessors(n) -> (prev, cost of prev->n) pairs; if omitted the graph is assumed symmetric.
         self.start, self.goal, self.last = start, goal, start
         self.succ = neighbors
         self.pred = predecessors or neighbors
         self.h = heuristic
         self.km = 0.0
-        self.g, self.rhs = {}, {}            # missing entries mean infinity
-        self.U, self.key_of = [], {}         # priority queue with lazy deletion
+        self.g, self.rhs = {}, {}
+        self.U, self.key_of = [], {}
         self.tie = itertools.count()
         self.explored, self.seen = [], set()
         self.expansions = 0
@@ -174,7 +166,7 @@ class DStarLite:
         heapq.heappush(self.U, (k, next(self.tie), u))
 
     def _top(self):
-        """Smallest valid (key, node) in U, or ((inf, inf), None) if U is empty."""
+        # Smallest valid (key, node) in U, or ((inf, inf), None) if U is empty.
         while self.U:
             k, _, u = self.U[0]
             if self.key_of.get(u) == k:
@@ -216,7 +208,7 @@ class DStarLite:
                 self.update_vertex(u)
 
     def next_step(self, s):
-        """Best neighbor of s: argmin c(s, s') + g(s')."""
+        # Best neighbor of s: argmin c(s, s') + g(s').
         best, best_cost = None, math.inf
         for v, c in self.succ(s):
             if c != math.inf and c + self._g(v) < best_cost:
@@ -224,7 +216,7 @@ class DStarLite:
         return best
 
     def path(self):
-        """Route from the current start to the goal, or [] if none exists."""
+        # Route from the current start to the goal, or [] if none exists.
         if self._g(self.start) == math.inf:
             return []
         path, node, seen = [self.start], self.start, {self.start}
@@ -240,13 +232,12 @@ class DStarLite:
         return sum(dict(self.succ(u))[v] for u, v in zip(path[:-1], path[1:]))
 
     def move_start(self, new_start):
-        """The agent moved: shift the heuristic origin (km) before the next replan."""
+        # agent moved, shift the heuristic origin (km) before the next replan.
         self.km += self.h(self.last, new_start)
         self.last = self.start = new_start
 
     def replan(self, changed_nodes, new_start=None):
-        """Call after edge costs changed. changed_nodes are the endpoints (u and v)
-        of every edge whose cost changed. Returns a result dict like astar()."""
+        # called after edge costs change. changed_nodes are endpoints (u and v) of every edge where cost changed.
         t0 = time.perf_counter()
         before = self.expansions
         if new_start is not None and new_start != self.start:
@@ -265,8 +256,7 @@ class DStarLite:
 
 
 def dstar_lite(start, goal, neighbors, heuristic, predecessors=None):
-    """One-shot D* Lite with the same result dict as astar(). For changing costs,
-    keep the DStarLite object and call .replan() instead."""
+    # One-shot D* Lite
     t0 = time.perf_counter()
     d = DStarLite(start, goal, neighbors, heuristic, predecessors)
     d.compute_shortest_path()
@@ -274,12 +264,12 @@ def dstar_lite(start, goal, neighbors, heuristic, predecessors=None):
 
 
 def euclidean_pair(coords):
-    """heuristic(a, b) for D* Lite. coords maps node -> (x, y)."""
+    # heuristic(a, b) for D* Lite. coords maps node -> (x, y).
     return lambda a, b: math.hypot(coords[a][0] - coords[b][0], coords[a][1] - coords[b][1])
 
 
 def haversine_pair(G):
-    """heuristic(a, b) for D* Lite on an OSMnx graph."""
+    # heuristic(a, b) for D* Lite on OSMnx graph
     def h(a, b):
         lat1, lat2 = math.radians(G.nodes[a]["y"]), math.radians(G.nodes[b]["y"])
         dlon = math.radians(G.nodes[b]["x"] - G.nodes[a]["x"])
