@@ -7,6 +7,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<script>
+  // the page always opens in dark mode
+  document.documentElement.dataset.theme = "dark";
+</script>
 <style>
   :root {
     --paper: #F4F4F4;
@@ -21,10 +25,11 @@
     --stairs: #D9822B; 
     --warn: #C8102E; 
     --ok: #2E7D32;
+    --stop: #00897B;   /* stop on the way */
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --paper: #121212;
       --panel: #1C1C1C;
       --ink: #EDEDED;
@@ -36,8 +41,25 @@
       --stairs: #F0A65A; 
       --warn: #FF6B7D; 
       --ok: #66BB6A;
+      --stop: #4DD0C1;
       color-scheme: dark;
     }
+  }
+  /* same dark colors when the toggle is set to dark */
+  :root[data-theme="dark"] {
+    --paper: #121212;
+    --panel: #1C1C1C;
+    --ink: #EDEDED;
+    --muted: #A6A6A6;
+    --line: #333333;
+    --path: #555555;
+    --red: #E0384F;
+    --indoor: #B98AE8;
+    --stairs: #F0A65A;
+    --warn: #FF6B7D;
+    --ok: #66BB6A;
+    --stop: #4DD0C1;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -66,6 +88,15 @@
     border-radius: 50%; padding: 5px;
 }
 
+.sign { position: relative; }
+.theme {
+    position: absolute; top: 8px; right: 10px; width: 28px; height: 28px; padding: 0;
+    display: grid; place-items: center; font-size: 15px; line-height: 1;
+    color: #FFFFFF; background: transparent; border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 50%; cursor: pointer;
+}
+.theme:hover { border-color: #FFFFFF; }
+
 .sign h1 {
     flex: 1; min-width: 0; margin: 0;
     font-weight: 800; font-size: 21px; line-height: 1.1;
@@ -89,6 +120,17 @@
     background: var(--indoor); color: var(--panel); border: 0; border-radius: 4px; cursor: pointer;
   }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .addstop {
+    width: 100%; margin-top: 12px; padding: 9px 12px; font: inherit; font-weight: 800; font-size: 14px;
+    color: var(--ink); background: transparent; border: 2px dashed var(--line); border-radius: 4px; cursor: pointer;
+  }
+  .addstop:hover { border-color: var(--stop); color: var(--stop); }
+  .stoprow { display: flex; gap: 8px; }
+  .stoprow select { flex: 1; border-left: 4px solid var(--stop); }
+  .stoprow button {
+    font: inherit; font-weight: 800; font-size: 13px; padding: 0 12px; border-radius: 4px; cursor: pointer;
+    background: transparent; color: var(--ink); border: 2px solid var(--line);
+  }
   .weather {
     margin: 18px 0 0; padding: 12px 14px; background: var(--paper);
     border: 1px solid var(--line); border-radius: 6px;
@@ -148,6 +190,8 @@
                      vector-effect: non-scaling-stroke; }
   #map .route { stroke: var(--red); fill: none; stroke-linecap: round; stroke-linejoin: round;
                 vector-effect: non-scaling-stroke; }
+  #map .route.leg1 { stroke: var(--stop); }   /* from -> stop */
+  #map .route-link.leg1 { stroke: var(--stop); }
   #map .place { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--paper);
                 stroke-linejoin: round; pointer-events: none; }
   #map .link { stroke: var(--muted); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
@@ -177,6 +221,7 @@
   <div class="sign">
     <img class="logo" src="neu-logo.png" alt="Northeastern University" onerror="this.remove()">
     <h1>NEU Campus Pathfinder</h1>
+    <button type="button" class="theme" id="theme"></button>
   </div>
 
   <section>
@@ -188,6 +233,15 @@
       <div>
         <label for="to">To</label>
         <select id="to"></select>
+      </div>
+    </div>
+
+    <button type="button" class="addstop" id="addstop">+ Add a stop</button>
+    <div id="stop-row" hidden>
+      <label for="stop">Stop on the way</label>
+      <div class="stoprow">
+        <select id="stop"></select>
+        <button type="button" id="removestop" aria-label="Remove the stop">Remove</button>
       </div>
     </div>
 
@@ -277,8 +331,10 @@ class MinHeap {
   constructor() { this.a = []; }
   get size() { return this.a.length; }
   less(i, j) {
+    // Compare every field except the last (the node): [f, tie, node] or [k1, k2, tie, node]
     const x = this.a[i], y = this.a[j];
-    return x[0] < y[0] || (x[0] === y[0] && x[1] < y[1]);
+    for (let k = 0; k < x.length - 1; k++) if (x[k] !== y[k]) return x[k] < y[k];
+    return false;
   }
   push(item) {
     const a = this.a; a.push(item);
@@ -381,6 +437,106 @@ function bfs(start, goal, neighbors) {
   return { found: false, path: [], cost: Infinity, explored, ms: performance.now() - t0 };
 }
 
+// D* Lite
+// Same logic as DStarLite in algorithms.py.
+class DStarLite {
+  constructor(start, goal, neighbors, heuristic, predecessors = neighbors) {
+    this.start = start; this.goal = goal; this.last = start;
+    this.nb = neighbors;               // may be swapped before replan(): must read CURRENT costs
+    this.pred = predecessors;
+    this.h = heuristic;
+    this.km = 0;
+    this.g = new Map(); this.rhs = new Map([[goal, 0]]);
+    this.U = new MinHeap(); this.keyOf = new Map(); this.tie = 0;
+    this.expansions = 0; this.explored = []; this.seen = new Set();
+    this.insert(goal);
+  }
+  G(s) { return this.g.has(s) ? this.g.get(s) : Infinity; }
+  R(s) { return this.rhs.has(s) ? this.rhs.get(s) : Infinity; }
+  key(s) { const m = Math.min(this.G(s), this.R(s)); return [m + this.h(this.start, s) + this.km, m]; }
+  insert(u) {
+    const k = this.key(u);
+    this.keyOf.set(u, k);
+    this.U.push([k[0], k[1], this.tie++, u]);
+  }
+  top() {                              // smallest valid entry, skipping stale ones
+    while (this.U.size) {
+      const t = this.U.a[0], k = this.keyOf.get(t[3]);
+      if (k && k[0] === t[0] && k[1] === t[1]) return t;
+      this.U.pop();
+    }
+    return null;
+  }
+  updateVertex(u) {
+    if (u !== this.goal) {
+      let best = Infinity;
+      for (const [v, c] of this.nb(u)) if (c !== Infinity) best = Math.min(best, c + this.G(v));
+      this.rhs.set(u, best);
+    }
+    this.keyOf.delete(u);
+    if (this.G(u) !== this.R(u)) this.insert(u);
+  }
+  computeShortestPath() {
+    for (;;) {
+      const t = this.top();
+      if (!t) return;
+      const ks = this.key(this.start);
+      const kTop = [t[0], t[1]];
+      const less = kTop[0] < ks[0] || (kTop[0] === ks[0] && kTop[1] < ks[1]);
+      if (!less && this.R(this.start) === this.G(this.start)) return;
+      const u = t[3], kNew = this.key(u);
+      if (kTop[0] < kNew[0] || (kTop[0] === kNew[0] && kTop[1] < kNew[1])) { this.insert(u); continue; }
+      this.keyOf.delete(u);
+      this.expansions++;
+      if (!this.seen.has(u)) { this.seen.add(u); this.explored.push(u); }
+      if (this.G(u) > this.R(u)) {     // if g is overconsistent: lower g
+        this.g.set(u, this.R(u));
+        for (const [s] of this.pred(u)) this.updateVertex(s);
+      } else {                         // if g is underconsistent: raise to infinity
+        this.g.set(u, Infinity);
+        for (const [s] of this.pred(u)) this.updateVertex(s);
+        this.updateVertex(u);
+      }
+    }
+  }
+  path() {
+    if (this.G(this.start) === Infinity) return [];
+    const path = [this.start], seen = new Set(path);
+    let node = this.start;
+    while (node !== this.goal) {
+      let next = null, best = Infinity;
+      for (const [v, c] of this.nb(node)) if (c !== Infinity && c + this.G(v) < best) { best = c + this.G(v); next = v; }
+      if (next === null || seen.has(next)) return [];
+      seen.add(next); path.push(next); node = next;
+    }
+    return path;
+  }
+  result(t0, replanned) {
+    const path = this.path();
+    let cost = 0;
+    for (let i = 1; i < path.length; i++) cost += this.nb(path[i - 1]).get(path[i]);
+    return { found: path.length > 0, path, cost: path.length ? cost : Infinity,
+             explored: this.explored.slice(), ms: performance.now() - t0, replanned };
+  }
+  solve() {
+    const t0 = performance.now();
+    this.computeShortestPath();
+    return this.result(t0, false);
+  }
+  // changedNodes: both ends of every edge whose cost changed. Only those vertices are repaired.
+  replan(changedNodes, newStart = null) {
+    const t0 = performance.now();
+    this.explored = []; this.seen = new Set();   // report only the work done by this repair
+    if (newStart !== null && newStart !== this.start) {
+      this.km += this.h(this.last, newStart);
+      this.last = this.start = newStart;
+    }
+    for (const u of changedNodes) this.updateVertex(u);
+    this.computeShortestPath();
+    return this.result(t0, true);
+  }
+}
+
 // Heuristics
 
 const EARTH_RADIUS_M = 6371009;
@@ -401,7 +557,8 @@ function buildGraph(map) {
     adj.get(String(e.u)).push({ to: String(e.v), e });
     adj.get(String(e.v)).push({ to: String(e.u), e });
   }
-  return { nodes, adj };
+  const segEnds = new Map(map.edges.map(e => [e.seg, [String(e.u), String(e.v)]]));
+  return { nodes, adj, segEnds };
 }
 
 // Same idea as networkx_neighbors() in algorithms.py:
@@ -424,12 +581,38 @@ function edgeBetween(a, b) {
   return best;
 }
 
-function runAll(start, goal, neighbors, heuristic) {
+// The shortest path segment directly between two junctions
+function edgeBetween(a, b) {
+  let best = null;
+  for (const { to, e } of graph.adj.get(a))
+    if (to === b && (!best || e.len < best.len)) best = e;
+  return best;
+}
+
+
+function runAll(start, goal, neighbors, predecessors, heuristic, heuristic2, planner = null, changed = []) {
+  let dstar;
+  if (planner) {
+    planner.nb = neighbors;
+    planner.pred = predecessors;
+    if (changed.length) dstar = planner.replan(changed);
+    else {
+      const t0 = performance.now();
+      dstar = planner.result(t0, false);
+    }
+  } else {
+    planner = new DStarLite(start, goal, neighbors, heuristic2, predecessors);
+    dstar = planner.solve();
+  }
   return {
-    "A*": astar(start, goal, neighbors, heuristic),
-    "Weighted A* (w=1.5)": weightedAstar(start, goal, neighbors, heuristic),
-    "Dijkstra (no heuristic)": astar(start, goal, neighbors, () => 0),
-    "BFS (fewest steps)": bfs(start, goal, neighbors),
+    results: {
+      "A*": astar(start, goal, neighbors, heuristic),
+      "D* Lite": dstar,
+      "Weighted A* (w=1.5)": weightedAstar(start, goal, neighbors, heuristic),
+      "Dijkstra (no heuristic)": astar(start, goal, neighbors, () => 0),
+      "BFS (fewest steps)": bfs(start, goal, neighbors),
+    },
+    planner,
   };
 }
 // CORE END
@@ -474,6 +657,9 @@ const placeByName = new Map(PLACES.map(p => [p.name, p]));
 const placeAtNode = new Map();
 for (const p of PLACES) if (!placeAtNode.has(p.node)) placeAtNode.set(p.node, p.name);
 let closed = new Set(), results = null, shown = null, clickTurn = "from", view = null;
+let lastRows = null;   // to redraw the chart on theme change
+// keep D* Lite to repair the route when a path closes
+let planner = null, plannerKey = "", plannerClosed = new Set();
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const listNames = names => names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 
@@ -505,7 +691,9 @@ function entrancesOf(name) {
 // Connect virtual start and goal nodes using nearest-entrance distance.
 function withEntrances(startIds, goalIds, neighbors) {
   const goals = new Set(goalIds);
+  const starts = new Set(startIds);
   const goalPts = goalIds.map(id => graph.nodes.get(id));
+  const startPts = startIds.map(id => graph.nodes.get(id));
   const cache = new Map();
   const heuristic = id => {
     if (id === G) return 0;
@@ -528,7 +716,36 @@ function withEntrances(startIds, goalIds, neighbors) {
     if (goals.has(id)) m.set(G, linkCost(id, goalIds.place));
     return m;
   };
-  return { nb, heuristic };
+  const pred = id => {
+    if (id === S) return new Map();
+    if (id === G) return new Map(goalIds.map(g => [g, 0]));
+    const m = new Map(neighbors(id));
+    if (starts.has(id)) m.set(S, 0);
+    return m;
+  };
+  const heuristic2 = (a, b) => {
+    if (a === b) return 0;
+    if ((a === S && b === G) || (a === G && b === S))
+      return Math.min(...startPts.flatMap(p => goalPts.map(q => haversine(p, q))));
+    if (a === S) {
+      const n = graph.nodes.get(b);
+      return Math.min(...startPts.map(p => haversine(p, n)));
+    }
+    if (b === S) {
+      const n = graph.nodes.get(a);
+      return Math.min(...startPts.map(p => haversine(n, p)));
+    }
+    if (a === G) {
+      const n = graph.nodes.get(b);
+      return Math.min(...goalPts.map(p => haversine(n, p)));
+    }
+    if (b === G) {
+      const n = graph.nodes.get(a);
+      return Math.min(...goalPts.map(p => haversine(n, p)));
+    }
+    return haversine(graph.nodes.get(a), graph.nodes.get(b));
+  };
+  return { nb, pred, heuristic, heuristic2 };
 }
 
 // Removes the virtual nodes from a search result
@@ -536,6 +753,51 @@ function stripVirtual(r) {
   r.explored = r.explored.filter(id => id !== S && id !== G);
   if (r.found) r.path = r.path.filter(id => id !== S && id !== G);
   return r;
+}
+
+// ---------- Stop on the way ----------
+// Search From -> Stop, then Stop -> To, and join the two
+let stopAt = -1;   // where the stop is in the A* path (-1 = no stop)
+
+// each algorithm on one leg (w comes from withEntrances)
+const ALGORITHMS = {
+  "A*": w => astar(S, G, w.nb, w.heuristic),
+  "D* Lite": w => new DStarLite(S, G, w.nb, w.heuristic2, w.pred).solve(),
+  "Weighted A* (w=1.5)": w => weightedAstar(S, G, w.nb, w.heuristic),
+  "Dijkstra (no heuristic)": w => astar(S, G, w.nb, () => 0),
+  "BFS (fewest steps)": w => bfs(S, G, w.nb),
+};
+
+function runWithStop(startIds, stopIds, goalIds, neighbors) {
+  const leg1 = withEntrances(startIds, stopIds, neighbors);
+  const first = runAll(S, G, leg1.nb, leg1.pred, leg1.heuristic, leg1.heuristic2).results;
+  const out = {};
+  for (const [name, r1] of Object.entries(first)) {
+    stripVirtual(r1);
+    if (!r1.found) { out[name] = r1; continue; }        // can't reach the stop
+    // leg 2 leaves from the entrance leg 1 arrived at, so the route stays connected
+    const arrived = [r1.path[r1.path.length - 1]];
+    arrived.place = stopIds.place;                      // count the walk back out of the stop
+    const leg2 = withEntrances(arrived, goalIds, neighbors);
+    const r2 = stripVirtual(ALGORITHMS[name](leg2));
+    out[name] = {
+      found: r2.found,
+      path: r2.found ? r1.path.concat(r2.path.slice(1)) : [],   // stop is in both legs, keep it once
+      cost: r2.found ? r1.cost + r2.cost : Infinity,
+      explored: r1.explored.concat(r2.explored),
+      ms: r1.ms + r2.ms,
+      stopAt: r1.path.length - 1,
+    };
+  }
+  return out;
+}
+
+// h for the trace table: aim at the stop first, then at the goal
+function stopHeuristic(startIds, stopIds, goalIds, neighbors, at) {
+  const toStop = withEntrances(startIds, stopIds, neighbors).heuristic;
+  const toGoal = withEntrances(stopIds, goalIds, neighbors).heuristic;
+  const stopToGoal = Math.min(...stopIds.map(toGoal));
+  return (id, i) => i < at ? toStop(id) + stopToGoal : toGoal(id);
 }
 
 {
@@ -597,6 +859,9 @@ function showEta(r) {
     sorted.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
   $("from").innerHTML = options;
   $("to").innerHTML = options;
+  // same buildings, but the first choice is no stop
+  $("stop").innerHTML = `<option value="">No stop</option>` +
+    sorted.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
 }
 
 function setStatus(text, error = false) {
@@ -663,6 +928,11 @@ function findRoute() {
     setStatus("Choose two different buildings.", true);
     return;
   }
+  const stop = $("stop").value;
+  if (stop && (stop === from || stop === to)) {
+    setStatus("Choose a stop that is different from From and To.", true);
+    return;
+  }
   const profile = $("profile").value;
   const info = cardInfo();
 
@@ -677,6 +947,7 @@ function findRoute() {
     note += " Only outdoor paths are used, no tunnels or covered walkways.";
   else if (BAD_WEATHER)
      note += ` Outdoor paths are included even though it’s ${cond === "Snow" ? "snowing" : "raining"}.`;
+  if (stop) note += ` Stop: ${stop}.`;
   const cost = costFn(profile, info.locked);
   const neighbors = makeNeighbors(graph, cost);
   // Restrict covered-only routes to entrances connected to usable paths.
@@ -686,19 +957,50 @@ function findRoute() {
     kept.place = ids.place;
     return kept;
   };
-  const { nb, heuristic } = withEntrances(usable(startIds), usable(goalIds), neighbors);
-  results = runAll(S, G, nb, heuristic);
-  for (const r of Object.values(results)) {
-    stripVirtual(r);
-    r.ends = [placeByName.get(from), placeByName.get(to)];   // buildings, for drawing the walk to each entrance
+  let heuristic;
+  if (stop) {
+    // with a stop, every algorithm (D* Lite too) searches both legs from scratch
+    const stopIds = usable(entrancesOf(stop));
+    results = runWithStop(usable(startIds), stopIds, usable(goalIds), neighbors);
+    stopAt = results["A*"].found ? results["A*"].stopAt : -1;
+    heuristic = stopHeuristic(usable(startIds), stopIds, usable(goalIds), neighbors, stopAt);
+    planner = null; plannerKey = "";
+  } else {
+    const w = withEntrances(usable(startIds), usable(goalIds), neighbors);
+    const { nb, pred, heuristic2 } = w;
+    heuristic = w.heuristic;
+    const key = JSON.stringify([from, to, profile, info.on, shelteredOnly()]);
+    const canReuse = planner && plannerKey === key;
+    const changed = [];
+    if (canReuse) {
+      for (const seg of new Set([...plannerClosed, ...closed])) {
+        if (plannerClosed.has(seg) !== closed.has(seg)) {
+          const ends = graph.segEnds.get(seg);
+          if (ends) changed.push(...ends);
+        }
+      }
+    }
+    const run = runAll(S, G, nb, pred, heuristic, heuristic2,
+                      canReuse ? planner : null, [...new Set(changed)]);
+    results = run.results;
+    planner = run.planner;
+    plannerKey = key;
+    plannerClosed = new Set(closed);
+    for (const r of Object.values(results)) stripVirtual(r);
+    stopAt = -1;
   }
-  showCardTip(startIds, goalIds, profile, results["A*"], info);
+  for (const r of Object.values(results)) {
+    r.ends = [placeByName.get(from), placeByName.get(to)];   // buildings, for drawing the walk to each entrance
+    r.stopPlace = stop ? placeByName.get(stop) : null;
+  }
+  // the card tip compares direct routes, so skip it when there is a stop
+  if (!stop) showCardTip(startIds, goalIds, profile, results["A*"], info);
     if (!results["A*"].found){
     const fix = BAD_WEATHER ? "Tick “Show outdoor routes too” to see the way outside."
                             : "Untick “Use tunnels and covered paths only” to include outdoor paths.";
     setStatus(shelteredOnly()
-      ? `No covered route from ${from} to ${to}. ${fix} ${note}`
-      : `No route from ${from} to ${to}: every way is blocked. ${note}`, true);
+      ? `No covered route from ${from} to ${to}${stop ? " via " + stop : ""}. ${fix} ${note}`
+      : `No route from ${from} to ${to}${stop ? " via " + stop : ""}: every way is blocked. ${note}`, true);
     $("results").hidden = true; shown = null; showEta(null); draw();
     return;
   }
@@ -713,7 +1015,7 @@ function findRoute() {
     showTable(pick);
     $("advice").innerHTML = lines.map(l => `<li>${l}</li>`).join("");
     showTrace(rows);
-    drawChart(rows);
+    drawChart(lastRows = rows);
   }
   $("results").hidden = !DEMO;
   draw(true);
@@ -725,7 +1027,7 @@ function traceRoute(path, neighbors, heuristic) {
   const total = steps.reduce((a, b) => a + b, 0);
   return path.map((node, i) => {
     if (i > 0) g += steps[i - 1];
-    return { node, g, h: heuristic(node), left: total - g };
+    return { node, g, h: heuristic(node, i), left: total - g };
   });
 }
 
@@ -734,7 +1036,8 @@ function recommend(res, rows) {
   const best = Math.min(...found.map(([, r]) => r.cost));
   // "Just as good" = within 1% of the shortest route, and never stricter than 2 m
   const TOLERANCE_M = Math.max(2, best * 0.01);
-  const optimal = found.filter(([, r]) => r.cost <= best + TOLERANCE_M);
+  // D* Lite is left out of the pick: its count is a repair, not a search from scratch
+  const optimal = found.filter(([n, r]) => n !== "D* Lite" && r.cost <= best + TOLERANCE_M);
   optimal.sort((a, b) =>
     a[1].explored.length - b[1].explored.length ||   // 1. fewest places checked
     a[1].path.length - b[1].path.length ||           // 2. fewest steps (simpler route)
@@ -754,6 +1057,12 @@ function recommend(res, rows) {
   const wa = res["Weighted A* (w=1.5)"], bf = res["BFS (fewest steps)"];
   if (wa.found && wa.cost > best + TOLERANCE_M)
     lines.push(`Weighted A* checked ${wa.explored.length} places but its route is ${(wa.cost - best).toFixed(0)} m longer.`);
+  const ds = res["D* Lite"];
+  if (ds.found) {
+    lines.push(ds.replanned
+      ? `D* Lite repaired its route after your change by re-checking only ${ds.explored.length} places; a fresh A* search checked ${a.explored.length}.`
+      : `D* Lite searched backward from the goal and checked ${ds.explored.length} places. Close a path (shift-click) and it will repair the route instead of searching again.`);
+  }
   if (bf.found && bf.cost > best + TOLERANCE_M)
     lines.push(`BFS ignores distance: its route is ${(bf.cost - best).toFixed(0)} m longer.`);
   const q = rows[0].left ? rows[0].h / rows[0].left : 1;
@@ -784,6 +1093,7 @@ function showTable(pick) {
 function labelOf(id, i, last) {
   if (i === 0) return $("from").value;
   if (i === last) return $("to").value;
+  if (i === stopAt) return $("stop").value;
   return placeAtNode.get(id) || graph.nodes.get(id).label || "Walkway";
 }
 
@@ -902,15 +1212,26 @@ function draw(animate = false) {
       });
     }
     if (r.found) {
-      const d = r.path.map((id, i) => { const p = graph.nodes.get(id); return `${i ? "L" : "M"}${p.x},${-p.y}`; }).join("");
+      // split the route at the stop so the first part gets the stop color
+      const cut = r.stopAt >= 0 ? r.stopAt : -1;
       // Dashed link from each building to the entrance the route uses
       if (r.ends && r.path.length) {
         const [a, b] = [graph.nodes.get(r.path[0]), graph.nodes.get(r.path[r.path.length - 1])];
         const [pa, pb] = r.ends;
-        if (pa) el("line", { x1: pa.x, y1: -pa.y, x2: a.x, y2: -a.y, class: "route-link" }, svg);
+        if (pa) el("line", { x1: pa.x, y1: -pa.y, x2: a.x, y2: -a.y, class: cut >= 0 ? "route-link leg1" : "route-link" }, svg);
         if (pb) el("line", { x1: b.x, y1: -b.y, x2: pb.x, y2: -pb.y, class: "route-link" }, svg);
+        if (cut >= 0 && r.stopPlace) {
+          const s = graph.nodes.get(r.path[cut]), ps = r.stopPlace;
+          el("line", { x1: s.x, y1: -s.y, x2: ps.x, y2: -ps.y, class: "route-link leg1" }, svg);
+        }
       }
-      const route = el("path", { d, class: "route", "stroke-width": 5 }, svg);
+      const parts = cut >= 0
+        ? [[r.path.slice(0, cut + 1), "route leg1"], [r.path.slice(cut), "route"]]
+        : [[r.path, "route"]];
+      for (const [ids, cls] of parts) {
+      if (ids.length < 2) continue;
+      const d = ids.map((id, i) => { const p = graph.nodes.get(id); return `${i ? "L" : "M"}${p.x},${-p.y}`; }).join("");
+      const route = el("path", { d, class: cls, "stroke-width": 5 }, svg);
       if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const len = route.getTotalLength() / px + 2;
         route.style.strokeDasharray = `${len} ${len}`;
@@ -924,6 +1245,7 @@ function draw(animate = false) {
           route.style.transition = "";
         }, { once: true });
       }
+      }
     }
   }
 
@@ -931,6 +1253,7 @@ function draw(animate = false) {
   const sel = new Map();
   if ($("from").value) sel.set($("from").value, "var(--ink)");
   if ($("to").value) sel.set($("to").value, "var(--red)");
+  if ($("stop").value) sel.set($("stop").value, "var(--stop)");
   for (const p of PLACES) {
     const n = graph.nodes.get(p.node);
     if (Math.hypot(n.x - p.x, -n.y + p.y) > 5 * px)
@@ -959,7 +1282,10 @@ function draw(animate = false) {
   $("maplegend").innerHTML =
     `<span style="--c: var(--stairs)">Stairs</span><span style="--c: #2F6FB0">Covered</span>` +
     (cardOn ? `<span style="--c: var(--indoor)">Needs Husky Card</span>` : "") +
-    `<span style="--c: var(--ink)">Closed (X)</span><span style="--c: var(--red)">Route</span>` +
+    `<span style="--c: var(--ink)">Closed (X)</span>` +
+    ($("stop").value
+      ? `<span style="--c: var(--stop)">Route to stop</span><span style="--c: var(--red)">Stop to goal</span>`
+      : `<span style="--c: var(--red)">Route</span>`) +
     (DEMO ? `<span style="--c: linear-gradient(90deg, rgb(48,18,120), rgb(240,220,40))">Places checked, dark first</span>` : "");
 }
 
@@ -1036,6 +1362,12 @@ svg.addEventListener("pointerup", e => {
   }
   const name = nearestPlace(p, 14 * px);
   if (!name) return;
+  if (pickStop) {                  // this click picks the stop
+    $("stop").value = name;
+    pickStop = false;
+    if ($("from").value && $("to").value) findRoute(); else draw();
+    return;
+  }
   $(clickTurn).value = name;
   clickTurn = clickTurn === "from" ? "to" : "from";
   if ($("from").value && $("to").value && clickTurn === "from") findRoute();
@@ -1060,6 +1392,25 @@ svg.addEventListener("wheel", e => {
   if (!zoomFrame) zoomFrame = requestAnimationFrame(() => { zoomFrame = null; draw(); });
 }, { passive: false });
 
+// ---------- Stop button ----------
+let pickStop = false;   // waiting for the user to pick a stop
+$("addstop").addEventListener("click", () => {
+  $("addstop").hidden = true;
+  $("stop-row").hidden = false;
+  pickStop = true;
+  setStatus("Pick a stop from the list, or click a building on the map.");
+  $("stop").focus();
+});
+$("removestop").addEventListener("click", () => {
+  $("stop").value = "";
+  $("stop-row").hidden = true;
+  $("addstop").hidden = false;
+  pickStop = false;
+  if ($("from").value && $("to").value) findRoute(); else draw();
+  $("addstop").focus();
+});
+$("stop").addEventListener("change", () => { pickStop = false; });
+
 $("go").addEventListener("click", findRoute);
 $("clear").addEventListener("click", () => { closed.clear(); results ? findRoute() : draw(); });
 $("usecard").addEventListener("change", () => {
@@ -1068,10 +1419,28 @@ $("usecard").addEventListener("change", () => {
 $("profile").addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute();
 });
-["from", "to"].forEach(id => $(id).addEventListener("change", () => {
+["from", "to", "stop"].forEach(id => $(id).addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute(); else draw();
 }));
 window.addEventListener("resize", () => draw());
+
+// ---------- Light / dark mode ----------
+function isDark() {
+  return document.documentElement.dataset.theme !== "light";
+}
+function showThemeButton() {
+  const dark = isDark();
+  $("theme").textContent = dark ? "☀" : "☾";
+  $("theme").title = dark ? "Switch to light mode" : "Switch to dark mode";
+  $("theme").setAttribute("aria-label", $("theme").title);
+}
+$("theme").addEventListener("click", () => {
+  document.documentElement.dataset.theme = isDark() ? "light" : "dark";
+  showThemeButton();
+  if (DEMO && lastRows && !$("results").hidden) drawChart(lastRows);
+  draw();
+});
+showThemeButton();
 
 // If no buildings show up, run neu_buildings.py with an internet connection, then rebuild this page
 setStatus(PLACES.length

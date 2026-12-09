@@ -41,6 +41,16 @@ python visualize_graph.py
 Writes a PNG with each path type in its own colour, and an interactive HTML
 map.
 
+**Interactive campus route finder.**
+
+```
+python web_app.py
+```
+
+Builds and opens the campus map. Shift-click a path to close or reopen it;
+D* Lite repairs the current route using the changed paths rather than searching
+the whole map again.
+
 **Husky Card demo.**
 
 ```

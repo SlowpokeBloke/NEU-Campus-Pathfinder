@@ -24,6 +24,10 @@ CAMPUS_MARGIN_M = 90      # streets this far outside the outermost buildings are
 SNAP_MAX_M = 150          # a building farther than this from any path is left out
 CARD_RADIUS_M = 50        # covered paths this close to a card building count as inside it
 
+TUNNEL_STARTS = {
+    "Snell Library": None,
+}
+
 
 def card_hours():
     #buildings with husky card requirement.
@@ -63,6 +67,37 @@ def snap_to_graph(G, buildings):
         places.append({"name": b["name"], "lat": b["lat"], "lon": b["lon"], "node": str(node), "snap_m": round(snap)})
     return places
 
+def add_tunnel_starts(nodes, edges, places, card, flat):
+    #Connects each building in TUNNEL_STARTS to a tunnel with a covered path.
+    by_name = {p["name"]: p for p in places}
+    node_by_id = {n["id"]: n for n in nodes}
+    covered_ids = {i for e in edges if e["covered"] for i in (e["u"], e["v"])}
+    for name, start in TUNNEL_STARTS.items():
+        p = by_name.get(name)
+        if not p:
+            print(f"  Tunnel start for {name} left out: it is not on the map")
+            continue
+        if start is None:
+            if not covered_ids:
+                print(f"  Tunnel start for {name} left out: the map has no covered paths")
+                continue
+            door_node = node_by_id[p["node"]]
+            start = min(covered_ids, key=lambda i: nb.distance_m(
+                door_node["lat"], door_node["lon"], node_by_id[i]["lat"], node_by_id[i]["lon"]))
+        elif start not in node_by_id:
+            print(f"  Tunnel start for {name} left out: no junction with id {start}")
+            continue
+        j = node_by_id[start]
+        # a point inside the building where the tunnel begins
+        tid = "tunnel_" + name.lower().replace(" ", "_")
+        x, y = flat(p["lat"], p["lon"])
+        nodes.append({"id": tid, "lat": p["lat"], "lon": p["lon"], "x": x, "y": y,
+                      "label": name + " tunnel"})
+        length = nb.distance_m(p["lat"], p["lon"], j["lat"], j["lon"])
+        door = name if name in card["hours"] else None   # card building: the tunnel door needs a card
+        edges.append({"u": tid, "v": start, "len": round(max(length, 1), 2),
+                      "steps": False, "covered": True, "door": door, "seg": tid})
+        print(f"  Added tunnel from {name} to junction {start} ({length:.0f} m)")
 
 def campus_data():
     #The real campus graph if it has been downloaded, otherwise the test grid.
@@ -145,6 +180,8 @@ def campus_data():
                   "len": round(float(d.get("length_m", d.get("length", 0))), 2),
                   "steps": steps, "covered": covered, "door": door,  
                   "seg": seg})
+
+    add_tunnel_starts(nodes, edges, places, card, flat)
 
     for name in card["hours"]:
         if not door_counts.get(name):
