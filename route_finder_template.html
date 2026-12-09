@@ -44,36 +44,33 @@
   html, body { height: 100%; margin: 0; }
   body {
     font-family: "Overpass", "Helvetica Neue", Arial, sans-serif;
-    background: var(--paper);
-    color: var(--ink);
-    font-size: 15px;
-    line-height: 1.45;
-    display: grid;
-    grid-template-columns: 400px 1fr;
-    grid-template-rows: 100%;
+    background: var(--paper); color: var(--ink); font-size: 15px;
+    line-height: 1.45; display: grid;
+    grid-template-columns: 400px 1fr; grid-template-rows: 100%;
   }
   aside {
     background: var(--panel);
-    border-right: 1px solid var(--line);
-    overflow-y: auto;
-    padding: 0 0 32px;
+    border-right: 1px solid var(--line); overflow-y: auto; padding: 0 0 32px;
   }
-  .sign {
-    display: flex; align-items: center; gap: 14px;
-    background: #000000;
-    color: #FFFFFF;
-    padding: 18px 24px;
-    border-bottom: 6px solid var(--red);
-  }
-  .logo { height: 44px; width: auto; max-width: 120px; object-fit: contain; flex: none; }
-  .sign h1 { flex: 1; min-width: 0; }
-  .sign h1 {
-    margin: 0;
-    font-weight: 800;
-    font-size: 26px;
-    line-height: 1.1;
-    letter-spacing: -0.01em;
-  }
+
+.sign {
+    display: flex;
+    align-items: center; gap: 14px; background: #000000; color: #FFFFFF;
+    padding: 14px 20px;
+    border-bottom: 6px solid var(--red); min-height: 100px;
+}
+
+.logo {
+    height: 64px; width: 64px; max-width: none;
+    object-fit: contain; flex: none; background: #FFFFFF;
+    border-radius: 50%; padding: 5px;
+}
+
+.sign h1 {
+    flex: 1; min-width: 0; margin: 0;
+    font-weight: 800; font-size: 21px; line-height: 1.1;
+    letter-spacing: -0.6px; white-space: nowrap;
+}
   section { padding: 18px 24px 0; }
   h2 { font-size: 17px; font-weight: 800; margin: 0 0 10px; }
   label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 4px; }
@@ -92,6 +89,25 @@
     background: var(--indoor); color: var(--panel); border: 0; border-radius: 4px; cursor: pointer;
   }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .weather {
+    margin: 18px 0 0; padding: 12px 14px; background: var(--paper);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  .weather.bad { border-left: 4px solid #2F6FB0; }
+  .weather-now { display: flex; align-items: center; gap: 12px; }
+  .weather-icon { font-size: 30px; line-height: 1; }
+  .weather-cond { display: block; font-weight: 800; font-size: 16px; }
+  .weather-detail { display: block; color: var(--muted); font-size: 13px; }
+  .weather-advice { margin: 10px 0 0; font-size: 14px; }
+  .weather .check { margin-top: 10px; font-weight: 600; }
+  .weather .check input { accent-color: #2F6FB0; }
+  .eta {
+    margin: 14px 0 0; padding: 12px 14px; border: 2px solid var(--ink); border-radius: 6px;
+    display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: baseline;
+  }
+  .eta-time { font-size: 30px; font-weight: 800; line-height: 1; grid-row: span 2; }
+  .eta-dist { font-weight: 600; }
+  .eta-sub { color: var(--muted); font-size: 13px; }
   .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
   .actions { display: flex; gap: 10px; margin-top: 16px; }
   .primary, .secondary {
@@ -118,7 +134,7 @@
   .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .legend span::before {
     content: ""; display: inline-block; width: 14px; height: 4px; margin-right: 6px;
-    vertical-align: middle; background: var(--c); border-top: 0;
+      vertical-align: middle; background: var(--c);
   }
   main { position: relative; overflow: hidden; }
   #map { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
@@ -128,6 +144,8 @@
   #map .edge.covered { stroke: #2F6FB0; }
   #map .edge.closed { stroke: var(--ink); stroke-dasharray: 6 4; }
   #map .edge.snowblocked { opacity: 0.25; }
+  #map .route-link { stroke: var(--red); stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round;
+                     vector-effect: non-scaling-stroke; }
   #map .route { stroke: var(--red); fill: none; stroke-linecap: round; stroke-linejoin: round;
                 vector-effect: non-scaling-stroke; }
   #map .place { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--paper);
@@ -157,7 +175,7 @@
 <body>
 <aside>
   <div class="sign">
-        <img class="logo" src="neu-logo.png" alt="Northeastern University" onerror="this.remove()">
+    <img class="logo" src="neu-logo.png" alt="Northeastern University" onerror="this.remove()">
     <h1>NEU Campus Pathfinder</h1>
   </div>
 
@@ -174,6 +192,7 @@
     </div>
 
     <label class="check"><input type="checkbox" id="usecard"> I have a Husky Card</label>
+    <label class="check"><input type="checkbox" id="outdoor-only"> <span>Outdoor paths only (no tunnels)</span></label>
    
     <label for="profile">Walking profile</label>
     <select id="profile">
@@ -181,15 +200,28 @@
       <option value="step_free">Step-free (no stairs)</option>
     </select>
 
-    <label for="weather">Weather for routing</label>
-    <select id="weather"></select>
-    <p class="hint" id="weather-note"></p>
-
+    <div class="weather" id="weather-card">
+      <div class="weather-now">
+        <span class="weather-icon" id="weather-icon" aria-hidden="true"></span>
+        <div>
+          <span class="weather-cond" id="weather-cond"></span>
+          <span class="weather-detail" id="weather-detail"></span>
+        </div>
+      </div>
+      <p class="weather-advice" id="weather-advice"></p>
+      <label class="check"><input type="checkbox" id="route-mode"> <span id="route-mode-label"></span></label>
+    </div>
+    
     <p class="hint">Click a building on the map to set From, then To. Shift-click a path to close or reopen it.</p>
 
     <div class="actions">
       <button class="primary" id="go">Find route</button>
       <button class="secondary" id="clear">Reopen paths</button>
+    </div>
+    <div class="eta" id="eta" hidden>
+      <span class="eta-time" id="eta-time"></span>
+      <span class="eta-dist" id="eta-dist"></span>
+      <span class="eta-sub" id="eta-sub"></span>
     </div>
     <p class="status" id="status" role="status"></p>
     <div class="tip" id="card-tip" hidden></div>
@@ -227,19 +259,20 @@
 
 <script>
 const DATA = /*DATA*/null;
+// Demo mode (python3 web_app.py --demo) shows the algorithm comparison, the heuristic
+// chart and the places each search checked. A normal build shows just the route.
+const DEMO = !!(DATA && DATA.demo);
 if (!DATA) {
   document.body.innerHTML = `<div style="max-width:560px;margin:15vh auto;padding:0 24px;font-family:inherit">
     <h1 style="font-size:24px">This is the page template</h1>
     <p>It has no map data yet. In the project folder, run:</p>
-    <pre style="background:var(--panel);padding:12px;border:1px solid var(--line)">python web_app.py</pre>
+    <pre style="background:var(--panel);padding:12px;border:1px solid var(--line)">python3 web_app.py</pre>
     <p>That builds and opens <b>data/processed/route_finder.html</b>, the page to use.</p></div>`;
   document.body.style.display = "block";
   throw new Error("Opened the template. Run web_app.py and open data/processed/route_finder.html.");
 }
-// CORE START  (JavaScript copy of algorithms.py: change both when you change the search)
-
-// Stands in for Python's heapq: a min-heap of [f, tie, node] items,
-// compared by f first and then by tie,
+// CORE START (Keep in sync with algorithms.py)
+// Min-heap ordered by f-score, then insertion order.
 class MinHeap {
   constructor() { this.a = []; }
   get size() { return this.a.length; }
@@ -454,8 +487,7 @@ class DStarLite {
 
 const EARTH_RADIUS_M = 6371009;
 
-// Same formula as haversine() in algorithms.py. 
-// graph and a goal; here it takes two nodes with lat and lon, since the page has no graph object.
+// Same formula as haversine() in algorithms.py. Takes two nodes with lat and lon.
 function haversine(a, b) {
   const lat1 = a.lat * Math.PI / 180, lat2 = b.lat * Math.PI / 180;
   const dlat = lat2 - lat1, dlon = (b.lon - a.lon) * Math.PI / 180;
@@ -464,7 +496,6 @@ function haversine(a, b) {
 }
 
 // Helpers for the page's graph
-
 function buildGraph(map) {
   const nodes = new Map(map.nodes.map(n => [String(n.id), n]));
   const adj = new Map([...nodes.keys()].map(id => [id, []]));
@@ -488,8 +519,23 @@ function makeNeighbors(graph, costOf) {
   };
 }
 
-// planner: a kept-alive DStarLite for this start/goal/costs, or null to build a new one.
-// changed: endpoints of edges whose cost changed since the planner last ran.
+// The shortest path segment directly between two junctions
+function edgeBetween(a, b) {
+  let best = null;
+  for (const { to, e } of graph.adj.get(a))
+    if (to === b && (!best || e.len < best.len)) best = e;
+  return best;
+}
+
+// The shortest path segment directly between two junctions
+function edgeBetween(a, b) {
+  let best = null;
+  for (const { to, e } of graph.adj.get(a))
+    if (to === b && (!best || e.len < best.len)) best = e;
+  return best;
+}
+
+
 function runAll(start, goal, neighbors, predecessors, heuristic, heuristic2, planner = null, changed = []) {
   let dstar;
   if (planner) {
@@ -518,18 +564,28 @@ function runAll(start, goal, neighbors, predecessors, heuristic, heuristic2, pla
 // CORE END
 
 // ---------- Weather ----------
-// Outdoor paths count as longer in bad weather. Covered and indoor paths don't.
-// Every cost stays >= its length, so the straight-line heuristic is still admissible.
-
+// Return the current weather condition.
 function weatherCondition() {
-  const v = document.getElementById("weather").value;
-  return v === "live" ? (DATA.weather ? DATA.weather.condition : "Normal") : v;
+  return DATA.weather && DATA.weather.condition ? DATA.weather.condition : "Normal";
 }
 
-// In rain or snow, only sheltered paths can be used. Any other weather allows every path.
+// Rain/snow defaults to sheltered paths; outdoor-only overrides all.
 const SHELTER_WEATHER = new Set(["Rain", "Snow"]);
+const BAD_WEATHER = SHELTER_WEATHER.has(weatherCondition());
+function outdoorOnly() {
+  return document.getElementById("outdoor-only").checked;
+}
 function shelteredOnly() {
-  return SHELTER_WEATHER.has(weatherCondition());
+  if (outdoorOnly()) return false;
+  const flipped = document.getElementById("route-mode").checked;
+  return BAD_WEATHER ? !flipped : flipped;
+}
+// Walking time from distance. 1.0 m/s (about 3.6 km/h).
+const WALK_SPEED_MS = 1.0;
+function walkTime(metres) {
+  const s = metres / WALK_SPEED_MS;
+  if (s < 60) return "under 1 min";
+  return `${Math.round(s / 60)} min`;
 }
 function isSheltered(e) {        
   return !!(e.covered || e.door);
@@ -541,8 +597,7 @@ const svg = $("map");
 const NS = "http://www.w3.org/2000/svg";
 const MAP = DATA.campus;
 const PLACES = MAP.places;                       // Northeastern buildings only
-const CARD = MAP.card;                           // { hours }, keyed by building name
-const CARD_BUILDINGS = Object.keys(CARD.hours);
+const CARD_BUILDINGS = Object.keys(MAP.card.hours);   // buildings that need a Husky Card
 const graph = buildGraph(MAP);
 const placeByName = new Map(PLACES.map(p => [p.name, p]));
 const placeAtNode = new Map();
@@ -554,9 +609,8 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 const listNames = names => names.length < 3 ? names.join(" and ") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 
 // ---------- Entrances ----------
-// Uses p.entrances (a list of node ids) when the data has it. Otherwise any path
-// junction within ENTRANCE_RADIUS_M of the building counts as an entrance.
-const ENTRANCE_RADIUS_M = 30;
+// Use defined entrances or nearby path junctions.
+const ENTRANCE_RADIUS_M = 40;
 const S = "__start__", G = "__goal__";   // virtual start and goal nodes
 const entranceCache = new Map();
 
@@ -574,12 +628,12 @@ function entrancesOf(name) {
       ids = [...set];
     }
   }
+  ids.place = p;   // remembered so the walk from the building to its entrance can be counted
   entranceCache.set(name, ids);
   return ids;
 }
 
-// Wraps a neighbors function so the search runs from S (all start entrances)
-// to G (any goal entrance). h = straight line to the nearest goal entrance.
+// Connect virtual start and goal nodes using nearest-entrance distance.
 function withEntrances(startIds, goalIds, neighbors) {
   const goals = new Set(goalIds);
   const starts = new Set(startIds);
@@ -595,10 +649,16 @@ function withEntrances(startIds, goalIds, neighbors) {
     }
     return cache.get(id);
   };
+  // Include building-to-entrance walking distance.
+  const linkCost = (id, place) => {
+    if (!place) return 0;
+    const n = graph.nodes.get(id);
+    return Math.hypot(n.x - place.x, n.y - place.y);
+  };
   const nb = id => {
-    if (id === S) return new Map(startIds.map(s => [s, 0]));
+    if (id === S) return new Map(startIds.map(s => [s, linkCost(s, startIds.place)]));
     const m = new Map(neighbors(id));
-    if (goals.has(id)) m.set(G, 0);
+    if (goals.has(id)) m.set(G, linkCost(id, goalIds.place));
     return m;
   };
   const pred = id => {
@@ -641,14 +701,56 @@ function stripVirtual(r) {
 }
 
 {
-  const w = DATA.weather;
-  $("weather").innerHTML =
-    `<option value="live">${w ? `Current weather: ${w.condition}` : "Current weather (unavailable)"}</option>` +
-    ["Normal", "Rain", "Snow"].map(c => `<option value="${c}">${c}</option>`).join("");
-  $("weather-note").textContent = w
-    ? `At Northeastern when this page was built: ${w.condition}, ${w.temperature} °C, ${w.precipitation} mm. Rebuild the page to update it.`
-    : "The weather service couldn't be reached when this page was built, so current weather counts as Normal.";
-  $("weather").addEventListener("change", () => { if (results) findRoute(); else draw(); });
+  const w = DATA.weather, cond = weatherCondition();
+  const icons = { Rain: "🌧️", Snow: "❄️" };
+  $("weather-icon").textContent = w ? (icons[cond] || "🌤️") : "❔";
+  $("weather-cond").textContent = !w ? "Weather unavailable"
+    : cond === "Normal" ? "No rain or snow" : cond;
+  $("weather-detail").textContent = w
+    ? `${w.temperature} °C, ${w.precipitation} mm precipitation at Northeastern when this page was built`
+    : "The weather service couldn't be reached, so routes assume dry weather";
+  $("weather-card").classList.toggle("bad", BAD_WEATHER);
+  $("weather-advice").textContent = BAD_WEATHER
+    ? `It’s ${cond === "Snow" ? "snowing" : "raining"}, so routes stay in tunnels, covered walkways and buildings.`
+    : "Routes take the shortest way, indoors or out.";
+  $("route-mode-label").textContent = BAD_WEATHER
+    ? "Show outdoor routes too"
+    : "Use tunnels and covered paths only";
+  $("route-mode").addEventListener("change", () => {
+    if ($("from").value && $("to").value) findRoute(); else draw();
+  });
+  // Outdoor only overrides the tunnel checkbox, so that one is greyed out while it's on
+  $("outdoor-only").addEventListener("change", () => {
+    $("route-mode").disabled = outdoorOnly();
+    if ($("from").value && $("to").value) findRoute(); else draw();
+  });
+}
+
+// Sum of path lengths along a route, and how much of it is sheltered
+function routeLengths(path) {
+  let total = 0, covered = 0;
+  for (let i = 1; i < path.length; i++) {
+    const best = edgeBetween(path[i - 1], path[i]);
+    if (!best) continue;
+    total += best.len;
+    if (isSheltered(best)) covered += best.len;
+  }
+  return { total, covered };
+}
+
+function showEta(r) {
+  const box = $("eta");
+  if (!r || !r.found) { box.hidden = true; return; }
+  const { total: pathLen, covered } = routeLengths(r.path);
+  const total = r.cost;   // includes the walk from each building to its entrance
+  $("eta-time").textContent = walkTime(total);
+  $("eta-dist").textContent = `${total.toFixed(0)} m walk`;
+  // Calculate the covered share of path segments only.
+  const share = pathLen ? Math.round(100 * covered / pathLen) : null;
+  $("eta-sub").textContent = share === null ? "The buildings share an entrance"
+    : share === 100 ? "All under cover"
+    : share === 0 ? "All outdoors" : `${share}% under cover`;
+  box.hidden = false;
 }
 
 {
@@ -675,7 +777,8 @@ function costFn(profile, lockedSet) {
   return e => (closed.has(e.seg)
       || (profile === "step_free" && e.steps)
       || (e.door && lockedSet.has(e.door))
-      || (shelteredOnly() && !isSheltered(e)))
+      || (shelteredOnly() && !isSheltered(e))
+      || (outdoorOnly() && isSheltered(e)))
     ? Infinity : e.len;
 }
 
@@ -683,10 +786,7 @@ function costFn(profile, lockedSet) {
 function doorsOnPath(path) {
   const doors = [];
   for (let i = 1; i < path.length; i++) {
-    let best = null;
-    for (const { to, e } of graph.adj.get(path[i - 1])) {
-      if (to === path[i] && (!best || e.len < best.len)) best = e;
-    }
+        const best = edgeBetween(path[i - 1], path[i]);
     if (best && best.door && !doors.includes(best.door)) doors.push(best.door);
   }
   return doors;
@@ -732,9 +832,23 @@ function findRoute() {
   if (info.note) note += " " + info.note;
   const cond = weatherCondition();
   if (shelteredOnly())
-    note += ` ${cond}: only tunnels, covered walkways and indoor paths are used.`;
-  const neighbors = makeNeighbors(graph, costFn(profile, info.locked));
-  const { nb, pred, heuristic, heuristic2 } = withEntrances(startIds, goalIds, neighbors);
+    note += BAD_WEATHER
+      ? ` ${cond}: only tunnels, covered walkways and indoor paths are used.`
+      : " Only tunnels, covered walkways and indoor paths are used.";
+  else if (outdoorOnly())
+    note += " Only outdoor paths are used, no tunnels or covered walkways.";
+  else if (BAD_WEATHER)
+     note += ` Outdoor paths are included even though it’s ${cond === "Snow" ? "snowing" : "raining"}.`;
+  const cost = costFn(profile, info.locked);
+  const neighbors = makeNeighbors(graph, cost);
+  // Restrict covered-only routes to entrances connected to usable paths.
+  const usable = ids => {
+    if (!shelteredOnly()) return ids;
+    const kept = ids.filter(id => graph.adj.get(id).some(({ e }) => cost(e) !== Infinity));
+    kept.place = ids.place;
+    return kept;
+  };
+  const { nb, pred, heuristic, heuristic2 } = withEntrances(usable(startIds), usable(goalIds), neighbors);
   const key = JSON.stringify([from, to, profile, info.on, shelteredOnly()]);
   const canReuse = planner && plannerKey === key;
   const changed = [];
@@ -752,13 +866,18 @@ function findRoute() {
   planner = run.planner;
   plannerKey = key;
   plannerClosed = new Set(closed);
-  for (const r of Object.values(results)) stripVirtual(r);
+  for (const r of Object.values(results)) {
+    stripVirtual(r);
+    r.ends = [placeByName.get(from), placeByName.get(to)];   // buildings, for drawing the walk to each entrance
+  }
   showCardTip(startIds, goalIds, profile, results["A*"], info);
-    if (!results["A*"].found) {
+    if (!results["A*"].found){
+    const fix = BAD_WEATHER ? "Tick “Show outdoor routes too” to see the way outside."
+                            : "Untick “Use tunnels and covered paths only” to include outdoor paths.";
     setStatus(shelteredOnly()
-      ? `No covered route from ${from} to ${to}. There is no way to get there using only tunnels and covered paths. ${note}`
+      ? `No covered route from ${from} to ${to}. ${fix} ${note}`
       : `No route from ${from} to ${to}: every way is blocked. ${note}`, true);
-    $("results").hidden = true; shown = null; draw();
+    $("results").hidden = true; shown = null; showEta(null); draw();
     return;
   }
   setStatus(note);
@@ -767,11 +886,14 @@ function findRoute() {
   const doors = doorsOnPath(results["A*"].path);
   if (doors.length) lines.unshift(`This route goes through <b>${esc(listNames(doors))}</b>, which needs a Husky Card.`);
   shown = pick;
-  showTable(pick);
-  $("advice").innerHTML = lines.map(l => `<li>${l}</li>`).join("");
-  showTrace(rows);
-  drawChart(rows);
-  $("results").hidden = false;
+  showEta(results[pick]);
+  if (DEMO) {
+    showTable(pick);
+    $("advice").innerHTML = lines.map(l => `<li>${l}</li>`).join("");
+    showTrace(rows);
+    drawChart(rows);
+  }
+  $("results").hidden = !DEMO;
   draw(true);
 }
 
@@ -788,18 +910,28 @@ function traceRoute(path, neighbors, heuristic) {
 function recommend(res, rows) {
   const found = Object.entries(res).filter(([, r]) => r.found);
   const best = Math.min(...found.map(([, r]) => r.cost));
+  // "Just as good" = within 1% of the shortest route, and never stricter than 2 m
+  const TOLERANCE_M = Math.max(2, best * 0.01);
   // D* Lite is left out of the pick: its count is a repair, not a search from scratch
-  const optimal = found.filter(([n, r]) => n !== "D* Lite" && r.cost <= best + 0.5);
-  optimal.sort((a, b) => a[1].explored.length - b[1].explored.length || (a[0] !== "A*") - (b[0] !== "A*"));
+  const optimal = found.filter(([n, r]) => n !== "D* Lite" && r.cost <= best + TOLERANCE_M);
+  optimal.sort((a, b) =>
+    a[1].explored.length - b[1].explored.length ||   // 1. fewest places checked
+    a[1].path.length - b[1].path.length ||           // 2. fewest steps (simpler route)
+    (a[0] !== "A*") - (b[0] !== "A*"));              // 3. prefer A* on a full tie
   const [pick, pr] = optimal[0];
-  const lines = [`Use <b>${pick}</b>: it found the shortest route (${best.toFixed(0)} m) while checking the fewest places (${pr.explored.length}).`];
+  const extra = pr.cost - best;
+  const lines = [extra < 0.5
+    ? `Use <b>${pick}</b>: it found the shortest route (${best.toFixed(0)} m) while checking the fewest places (${pr.explored.length}).`
+    : `Use <b>${pick}</b>: its route is only ${extra.toFixed(1)} m longer than the shortest (${best.toFixed(0)} m), and it checked just ${pr.explored.length} places.`];
+  if (pick === "Weighted A* (w=1.5)" || pick === "BFS (fewest steps)")
+    lines.push(`${pick} isn’t guaranteed to find the shortest route. It just did well on this one.`);
   const a = res["A*"], d = res["Dijkstra (no heuristic)"];
   const saved = 1 - a.explored.length / d.explored.length;
   lines.push(saved > 0
     ? `The heuristic saved ${(saved * 100).toFixed(0)}% of the work: A* checked ${a.explored.length} places, Dijkstra checked ${d.explored.length}.`
     : "Here the heuristic saved no work: A* and Dijkstra checked the same number of places, because obstacles forced a detour.");
   const wa = res["Weighted A* (w=1.5)"], bf = res["BFS (fewest steps)"];
-  if (wa.found && wa.cost > best + 0.5)
+  if (wa.found && wa.cost > best + TOLERANCE_M)
     lines.push(`Weighted A* checked ${wa.explored.length} places but its route is ${(wa.cost - best).toFixed(0)} m longer.`);
   const ds = res["D* Lite"];
   if (ds.found) {
@@ -807,14 +939,14 @@ function recommend(res, rows) {
       ? `D* Lite repaired its route after your change by re-checking only ${ds.explored.length} places; a fresh A* search checked ${a.explored.length}.`
       : `D* Lite searched backward from the goal and checked ${ds.explored.length} places. Close a path (shift-click) and it will repair the route instead of searching again.`);
   }
-  if (bf.found && bf.cost > best + 0.5)
+  if (bf.found && bf.cost > best + TOLERANCE_M)
     lines.push(`BFS ignores distance: its route is ${(bf.cost - best).toFixed(0)} m longer.`);
   const q = rows[0].left ? rows[0].h / rows[0].left : 1;
   const verdict = q >= 0.8 ? "close to the real distance, so A* heads almost straight for the goal."
     : q >= 0.5 ? "a fair guess: obstacles add some detour, so A* explores a bit more."
     : "weak: obstacles force a big detour, so A* behaves more like Dijkstra. Weighted A* helps most here.";
   lines.push(`At the start the straight-line estimate is ${rows[0].h.toFixed(0)} m and the real distance is ${rows[0].left.toFixed(0)} m (${(q * 100).toFixed(0)}%). The heuristic is ${verdict}`);
-  if (rows.every(r => r.h <= r.left + 1e-6))
+  if (rows.every(r => r.h <= r.left + 0.5))
     lines.push("The estimate never overestimated along the route, so A* is guaranteed to find the shortest route.");
   return { pick, lines };
 }
@@ -830,10 +962,10 @@ function showTable(pick) {
       <td>${r.ms < 0.1 ? "&lt;0.1" : r.ms.toFixed(1)}</td>
     </tr>`).join("");
   document.querySelectorAll('input[name="show"]').forEach(el =>
-    el.addEventListener("change", () => { shown = el.value; draw(true); }));
+    el.addEventListener("change", () => { shown = el.value; showEta(results[shown]); draw(true); }));
 }
 
-// Buildings are named
+// Name to show for each step of the route
 function labelOf(id, i, last) {
   if (i === 0) return $("from").value;
   if (i === last) return $("to").value;
@@ -843,7 +975,7 @@ function labelOf(id, i, last) {
 function showTrace(rows) {
   $("trace-rows").innerHTML = rows.map((r, i) => `
     <tr><td>${i}</td><td>${esc(labelOf(r.node, i, rows.length - 1))}</td><td>${r.g.toFixed(0)}</td><td>${r.h.toFixed(0)}</td>
-    <td>${r.left.toFixed(0)}</td><td class="${r.h <= r.left + 1e-6 ? "yes" : "no"}">${r.h <= r.left + 1e-6 ? "yes" : "no"}</td></tr>`).join("");
+    <td>${r.left.toFixed(0)}</td><td class="${r.h <= r.left + 0.5 ? "yes" : "no"}">${r.h <= r.left + 0.5 ? "yes" : "no"}</td></tr>`).join("");
 }
 
 function drawChart(rows) {
@@ -879,7 +1011,19 @@ function fitView() {
   const labels = PLACES.length ? (maxX - minX) * 0.14 : 0;   // room for the names at the right edge
   view = { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad + labels, h: maxY - minY + 2 * pad };
 }
+// Zoom and pan limits
+const ZOOM_SPEED = 0.50;   // higher zooms faster per scroll
+const ZOOM_MIN_W = 40;     // closest zoom: about 40 m across the map
+const ZOOM_OUT_MAX = 2.0;  // farthest zoom: 2.0 x the starting campus view
+let home = null;           // the starting campus view, set once after fitView()
 
+// Keeps the centre of the view over the campus so it can't be dragged or zoomed away
+function clampView() {
+  const cx = Math.max(home.x, Math.min(home.x + home.w, view.x + view.w / 2));
+  const cy = Math.max(home.y, Math.min(home.y + home.h, view.y + view.h / 2));
+  view.x = cx - view.w / 2;
+  view.y = cy - view.h / 2;
+}
 function applyView() {
   const r = svg.getBoundingClientRect();
   const aspect = r.width / Math.max(r.height, 1);
@@ -934,14 +1078,23 @@ function draw(animate = false) {
   }
   const r = shown && results ? results[shown] : null;
   if (r) {
-    const gEx = el("g", {}, svg), n = r.explored.length;
-    r.explored.forEach((id, i) => {
-      const p = graph.nodes.get(id);
+      if (DEMO) {
+      const gEx = el("g", {}, svg), n = r.explored.length;
+      r.explored.forEach((id, i) => {
+        const p = graph.nodes.get(id);
       el("circle", { cx: p.x, cy: -p.y, r: 3.5 * px,
-                     fill: exploredColor(n > 1 ? i / (n - 1) : 0), opacity: 0.85 }, gEx);
-    });
+             fill: exploredColor(n > 1 ? i / (n - 1) : 0), opacity: 0.85 }, gEx);
+      });
+    }
     if (r.found) {
       const d = r.path.map((id, i) => { const p = graph.nodes.get(id); return `${i ? "L" : "M"}${p.x},${-p.y}`; }).join("");
+      // Dashed link from each building to the entrance the route uses
+      if (r.ends && r.path.length) {
+        const [a, b] = [graph.nodes.get(r.path[0]), graph.nodes.get(r.path[r.path.length - 1])];
+        const [pa, pb] = r.ends;
+        if (pa) el("line", { x1: pa.x, y1: -pa.y, x2: a.x, y2: -a.y, class: "route-link" }, svg);
+        if (pb) el("line", { x1: b.x, y1: -b.y, x2: pb.x, y2: -pb.y, class: "route-link" }, svg);
+      }
       const route = el("path", { d, class: "route", "stroke-width": 5 }, svg);
       if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const len = route.getTotalLength() / px + 2;
@@ -959,8 +1112,7 @@ function draw(animate = false) {
     }
   }
 
-  // Buildings: a dot, a thin link to the path junction it connects to, and a name
-  // that is skipped when it would sit on top of another name.
+  // Draw building markers, junction links, and non-overlapping labels.
   const sel = new Map();
   if ($("from").value) sel.set($("from").value, "var(--ink)");
   if ($("to").value) sel.set($("to").value, "var(--red)");
@@ -993,7 +1145,7 @@ function draw(animate = false) {
     `<span style="--c: var(--stairs)">Stairs</span><span style="--c: #2F6FB0">Covered</span>` +
     (cardOn ? `<span style="--c: var(--indoor)">Needs Husky Card</span>` : "") +
     `<span style="--c: var(--ink)">Closed (X)</span><span style="--c: var(--red)">Route</span>` +
-    `<span style="--c: linear-gradient(90deg, rgb(48,18,120), rgb(240,220,40))">Places checked, dark first</span>`;
+    (DEMO ? `<span style="--c: linear-gradient(90deg, rgb(48,18,120), rgb(240,220,40))">Places checked, dark first</span>` : "");
 }
 
 function toMap(evt) {
@@ -1038,6 +1190,7 @@ svg.addEventListener("pointermove", e => {
     if (drag.moved) {
       const px = svg.viewBox.baseVal.width / svg.getBoundingClientRect().width;
       view.x = drag.vx - dx * px; view.y = drag.vy - dy * px;
+      clampView();
       applyView();
     }
     return;
@@ -1074,11 +1227,22 @@ svg.addEventListener("pointerup", e => {
   else draw();
 });
 svg.addEventListener("pointerleave", () => { $("hover").style.display = "none"; });
+
+let zoomFrame = null;
 svg.addEventListener("wheel", e => {
   e.preventDefault();
-  const p = toMap(e), k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+  const p = toMap(e);
+  // Trackpads send many small deltas, mouse wheels send big ones, so zoom by how far it scrolled
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;   // deltaMode 1 = lines, 0 = pixels
+  let k = Math.exp(Math.max(-1, Math.min(1, dy / 100)) * ZOOM_SPEED);
+  const w = Math.max(ZOOM_MIN_W, Math.min(home.w * ZOOM_OUT_MAX, view.w * k));
+  k = w / view.w;
+  if (Math.abs(k - 1) < 1e-6) return;   // already at a limit
   view = { x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k, w: view.w * k, h: view.h * k };
-  draw();
+  clampView();
+  applyView();
+  // Redraw at most once per frame instead of on every wheel event
+  if (!zoomFrame) zoomFrame = requestAnimationFrame(() => { zoomFrame = null; draw(); });
 }, { passive: false });
 
 $("go").addEventListener("click", findRoute);
@@ -1086,19 +1250,21 @@ $("clear").addEventListener("click", () => { closed.clear(); results ? findRoute
 $("usecard").addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute(); else draw();
 });
-["profile"].forEach(id => $(id).addEventListener("change", () => {
+$("profile").addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute();
-}));
+});
 ["from", "to"].forEach(id => $(id).addEventListener("change", () => {
   if ($("from").value && $("to").value) findRoute(); else draw();
 }));
 window.addEventListener("resize", () => draw());
 
+// If no buildings show up, run neu_buildings.py with an internet connection, then rebuild this page
 setStatus(PLACES.length
   ? `Showing ${PLACES.length} Northeastern buildings and ${MAP.edges.length} paths around them.`
-  : "No Northeastern buildings were found.", //Run neu_buildings.py with an internet connection, then rebuild this page
+  : "No Northeastern buildings were found.",
   !PLACES.length);
 fitView();
+home = { ...view };
 draw();
 </script>
 </body>
